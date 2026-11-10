@@ -1,23 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using Microsoft.Xna.Framework.Graphics.PackedVector;
 
-namespace Study2.Game;
-
-public struct Particle
-{
-    public required readonly short EmitterId { get; init; }
-    public required float Speed { get; set; }
-    public required float RotationSpeed { get; set; }
-    public float Age { get; set; }
-    public required float Lifetime { get; set; }
-
-    public required Vector2 SizeRandomFactor { get; set; }
-    public required short ColorRandomFactorR { get; set; }
-    public required short ColorRandomFactorG { get; set; }
-    public required short ColorRandomFactorB { get; set; }
-    public required short ColorRandomFactorA { get; set; }
-}
+namespace Study2.Game.Particles;
 
 public struct ParticleVertex : IVertexType 
 {
@@ -26,7 +10,8 @@ public struct ParticleVertex : IVertexType
         new VertexElement(12, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 1),
         new VertexElement(24, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 2),
         new VertexElement(28, VertexElementFormat.Vector2, VertexElementUsage.TextureCoordinate, 3),
-        new VertexElement(36, VertexElementFormat.Color, VertexElementUsage.Color, 0)
+        new VertexElement(36, VertexElementFormat.Color, VertexElementUsage.Color, 0),
+        new VertexElement(40, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 4)
     );
 
     /// <summary> The layout of this vertex data, compatible with the default MonoGame SkinnedEffect. </summary>
@@ -46,4 +31,7 @@ public struct ParticleVertex : IVertexType
 
     /// <summary> The color of the particle. </summary>
     public required Color Color;
+
+    /// <summary> The hardness of the particle's edge. </summary>
+    public required float EdgeHardness;
 }

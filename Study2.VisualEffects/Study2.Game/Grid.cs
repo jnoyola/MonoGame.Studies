@@ -1,17 +1,22 @@
+using System.Diagnostics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace Study2.Game;
 
-public class Grid
+public class Grid(uint width, Color? color = null) : IDisposable
 {
-    private readonly BasicEffect _effect;
-    private readonly VertexPositionColor[] _vertices;
+    private BasicEffect? _effect;
+    private VertexPositionColor[]? _vertices;
 
-    public Grid(GraphicsDevice graphicsDevice, uint width, Color? color = null)
+    public Matrix WorldMatrix { get; set; } = Matrix.Identity;
+
+    public void Initialize(GraphicsDevice graphicsDevice)
     {
-        _effect = new BasicEffect(graphicsDevice);
-        _effect.VertexColorEnabled = true;
+        _effect = new BasicEffect(graphicsDevice)
+        {
+            VertexColorEnabled = true
+        };
 
         var vertexColor = color ?? Color.Black;
         _vertices = new VertexPositionColor[(width + 1) * 2 * 2];
@@ -25,10 +30,17 @@ public class Grid
         }
     }
 
-    public Matrix WorldMatrix { get; set; } = Matrix.Identity;
+    public void Dispose()
+    {
+        _effect?.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     public void Draw(Matrix cameraView, Matrix cameraProjection)
     {
+        Debug.Assert(_effect is not null);
+        Debug.Assert(_vertices is not null);
+
         _effect.World = WorldMatrix;
         _effect.View = cameraView;
         _effect.Projection = cameraProjection;

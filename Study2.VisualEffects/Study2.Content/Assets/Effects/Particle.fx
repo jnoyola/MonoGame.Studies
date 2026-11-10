@@ -3,6 +3,7 @@
 cbuffer Parameters : register(b0)
 {
     float3 CameraPosition;
+    float3 CameraForward;
     float4x4 ViewProj;
 };
 
@@ -13,11 +14,12 @@ struct VSVertexInput
 
 struct VSInstanceInput
 {
-    float3 InstancePosition : TEXCOORD0;
-    float3 Axis : TEXCOORD1;
+    float3 Position : TEXCOORD0;
+    float3 Orientation : TEXCOORD1;
     float Rotation : TEXCOORD2;
     float2 Size : TEXCOORD3;
     float4 Color : COLOR0;
+    float EdgeHardness : TEXCOORD4;
 };
 
 struct VSOutput
@@ -25,8 +27,12 @@ struct VSOutput
     float4 PositionPS : SV_Position;
     float2 UV : TEXCOORD0;
     float4 Color : COLOR0;
+    float EdgeHardness : TEXCOORD1;
 };
 
+// -----------------------------------------------------------------------------
+// Helpers
+// -----------------------------------------------------------------------------
 float3 ComputeAxisBillboardUp(float3 position, float3 axis)
 {
     float3 toCamera = normalize(CameraPosition - position);
@@ -34,49 +40,80 @@ float3 ComputeAxisBillboardUp(float3 position, float3 axis)
     return up;
 }
 
-VSOutput VSInstancedParticle(VSVertexInput vin, VSInstanceInput inst)
+VSOutput ComputeVSOutput(VSVertexInput vin, VSInstanceInput inst, float3 basisX, float3 basisY)
 {
-    VSOutput vout;
-
-    // --- 1. Start with quad vertex ---
-    float2 local = vin.Position.xy; // [-0.5, 0.5]
-
-    // --- 2. Apply per-particle rotation (spin in plane) ---
-    float s = sin(inst.Rotation);
+    float2 local = vin.Position.xy * inst.Size;
     float c = cos(inst.Rotation);
+    float s = sin(inst.Rotation);
+    float2 rotated = float2(
+        local.x * c - local.y * s,
+        local.x * s + local.y * c
+    );
 
-    float2 rotated;
-    rotated.x = local.x * c - local.y * s;
-    rotated.y = local.x * s + local.y * c;
+    float3 worldPos = inst.Position + basisX * rotated.x + basisY * rotated.y;
 
-    // --- 3. Apply size ---
-    float2 scaled = rotated * inst.Size;
-
-    // --- 4. Build world position using orientation basis ---
-    float3 up = ComputeAxisBillboardUp(inst.InstancePosition, inst.Axis);
-    float3 right = cross(inst.Axis, up);
-    float3 worldPos =
-        inst.InstancePosition
-        + inst.Axis * scaled.x
-        + right * scaled.y;
-
-    // --- 5. Transform to clip space ---
+    VSOutput vout;
     vout.PositionPS = mul(float4(worldPos, 1.0), ViewProj);
-    vout.UV = local * 2.0; // [-1,1] range for falloff
+    vout.UV = vin.Position.xy * 2.0;
     vout.Color = inst.Color;
-
+    vout.EdgeHardness = inst.EdgeHardness;
     return vout;
 }
 
+// -----------------------------------------------------------------------------
+// Vertex Shaders
+// -----------------------------------------------------------------------------
+VSOutput VSInstancedParticleCameraFacing(VSVertexInput vin, VSInstanceInput inst)
+{
+    float3 forward = normalize(inst.Position - CameraPosition);
+    float3 referenceUp = float3(0.0, 1.0, 0.0);
+    if (abs(dot(referenceUp, forward)) > 0.999f)
+        referenceUp = float3(1.0, 0.0, 0.0);
+
+    float3 basisX = normalize(cross(referenceUp, forward));
+    float3 basisY = cross(forward, basisX);
+
+    return ComputeVSOutput(vin, inst, basisX, basisY);
+}
+
+VSOutput VSInstancedParticleCameraFacingAxisLocked(VSVertexInput vin, VSInstanceInput inst)
+{
+    float3 up = ComputeAxisBillboardUp(inst.Position, inst.Orientation);
+    float3 basisX = inst.Orientation;
+    float3 basisY = normalize(cross(inst.Orientation, up));
+
+    return ComputeVSOutput(vin, inst, basisX, basisY);
+}
+
+VSOutput VSInstancedParticleViewAligned(VSVertexInput vin, VSInstanceInput inst)
+{
+    float3 referenceUp = float3(0.0, 1.0, 0.0);
+    if (abs(dot(referenceUp, CameraForward)) > 0.999f)
+        referenceUp = float3(1.0, 0.0, 0.0);
+
+    float3 basisX = normalize(cross(referenceUp, CameraForward));
+    float3 basisY = cross(CameraForward, basisX);
+
+    return ComputeVSOutput(vin, inst, basisX, basisY);
+}
+
+VSOutput VSInstancedParticleViewAlignedAxisLocked(VSVertexInput vin, VSInstanceInput inst)
+{
+    float3 basisX = inst.Orientation;
+    float3 basisY = normalize(CameraForward - dot(CameraForward, inst.Orientation) * inst.Orientation);
+    basisY = cross(basisY, basisX);
+
+    return ComputeVSOutput(vin, inst, basisX, basisY);
+}
+
+// -----------------------------------------------------------------------------
+// Pixel Shader
+// -----------------------------------------------------------------------------
 float4 PSInstancedParticle(VSOutput pin) : SV_Target0
 {
     // --- Radial falloff ---
     float dist = length(pin.UV);
-    float alpha = smoothstep(1.0, 0.6, dist);
-
-    // --- Optional: anisotropic stretch ---
-    // float streak = abs(pin.UV.y);
-    // alpha *= smoothstep(1.0, 0.2, streak);
+    float alpha = smoothstep(1.0, pin.EdgeHardness, dist);
 
     // --- Final color ---
     float4 color = pin.Color;
@@ -86,4 +123,7 @@ float4 PSInstancedParticle(VSOutput pin) : SV_Target0
     return color;
 }
 
-TECHNIQUE(ParticleEffect_InstancedParticle, VSInstancedParticle, PSInstancedParticle);
+TECHNIQUE(ParticleEffect_CameraFacing, VSInstancedParticleCameraFacing, PSInstancedParticle);
+TECHNIQUE(ParticleEffect_CameraFacingAxisLocked, VSInstancedParticleCameraFacingAxisLocked, PSInstancedParticle);
+TECHNIQUE(ParticleEffect_ViewAligned, VSInstancedParticleViewAligned, PSInstancedParticle);
+TECHNIQUE(ParticleEffect_ViewAlignedAxisLocked, VSInstancedParticleViewAlignedAxisLocked, PSInstancedParticle);

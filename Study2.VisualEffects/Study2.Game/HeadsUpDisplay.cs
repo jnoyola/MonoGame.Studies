@@ -6,7 +6,7 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Study2.Game;
 
-public class HeadsUpDisplay(Profiler profiler, string instructions)
+public class HeadsUpDisplay(Profiler profiler, string instructions) : IDisposable
 {
     private const float UpdateInterval = 0.25f;
     private const int TimestampBufferSize = 30;
@@ -23,10 +23,16 @@ public class HeadsUpDisplay(Profiler profiler, string instructions)
     private SpriteFont? _font;
     private SpriteBatch? _spriteBatch;
 
-    public void LoadContent(ContentManager content, GraphicsDevice graphicsDevice)
+    public void Initialize(ContentManager content, GraphicsDevice graphicsDevice)
     {
         _font = content.Load<SpriteFont>("Fonts/Tahoma_14");
         _spriteBatch = new SpriteBatch(graphicsDevice);
+    }
+
+    public void Dispose()
+    {
+        _spriteBatch?.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     public void CountPolygons(int polyCount)
@@ -37,6 +43,9 @@ public class HeadsUpDisplay(Profiler profiler, string instructions)
 
     public void Draw(GameTime gameTime)
     {
+        Debug.Assert(_font is not null);
+        Debug.Assert(_spriteBatch is not null);
+
         // Get the FPS from the oldest timestamp.
         if (gameTime.TotalGameTime.TotalSeconds - _lastUpdateTimestamp >= UpdateInterval)
         {
@@ -96,12 +105,9 @@ public class HeadsUpDisplay(Profiler profiler, string instructions)
         _sb.Append(instructions);
 
         // Draw the display.
-        if (_spriteBatch != null && _font != null)
-        {
-            _spriteBatch.Begin();
-            _spriteBatch.DrawString(_font, _sb, new Vector2(10, 10), Color.White);
-            _spriteBatch.End();
-        }
+        _spriteBatch.Begin();
+        _spriteBatch.DrawString(_font, _sb, new Vector2(10, 10), Color.White);
+        _spriteBatch.End();
 
         // Reset any per-frame state.
         _meshCount = 0;

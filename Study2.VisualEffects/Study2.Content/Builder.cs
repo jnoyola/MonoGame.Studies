@@ -34,6 +34,14 @@ public class Builder : ContentBuilder
         content.Include("Fonts/Tahoma_14.spritefont");
 
         content.Include("Effects/Particle.fx");
+        content.Include("Effects/FireBillboardEffect.fx");
+        content.Include("Effects/FireBillboardEffect2.fx");
+        
+        content.Include("Masks/fire_mask.png");
+        content.Include("Masks/fireball_mask.png");
+
+        content.Include("Models/log.fbx");
+        content.Include("Models/campfire_logs.fbx");
 
         return content;
     }
