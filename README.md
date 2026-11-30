@@ -60,6 +60,61 @@ This study includes the following:
 2. Pruning animation channels that are not animated
 3. Parallelism via multithreaded ECS
 
+## Study 2: Visual Effects
+
+*In progress: stage 2.1 is built; the later stages are the plan.*
+
+| Stage | Branch | Diff to Previous |
+| ----- | ------ | ---------------- |
+| **Stage 2.1** | [study-2.1](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.1) | - |
+| **Stage 2.2** | study-2.2 | study-2.1>2.2 |
+| **Stage 2.3** | study-2.3 | study-2.2>2.3 |
+| **Stage 2.4** | study-2.4 | study-2.3>2.4 |
+
+Each stage adds one layer of an effects engine, and its showcase holds only effects that need that layer,
+one per technique. The full effect library (every effect and variant built along the way) lives in a
+separate repo for use in a real game.
+
+### Stage 2.1: Particles and Shaders
+
+<p align="center">
+<img src="./Docs/Images/study-2.1.png" width="600" />
+</p>
+
+We start with the two building blocks of real-time effects: particle systems and effect shaders. A fireball
+flies in and bursts next to a campfire, both in a toon style. The fireball's head and the campfire's flame are
+each a single billboard animated entirely by a shader, while everything around them (the smoke trail, sparks,
+the explosion and embers) is particles. All the shading is drawn on: puffs erode into wisps, and fire is
+coloured in stepped heat bands rather than lit.
+
+This study includes the following:
+1. A CPU particle system with data-driven emitters: curves over lifetime, cone emission, drag, inherited velocity, and turbulence
+2. Instanced sprite rendering in camera-facing and axis-locked modes, sorted for transparency
+3. Toon shading in the particle shader: noise erosion, stepped heat bands, and single-layer smoke via the stencil buffer
+4. Projectiles and impacts as data: a flight path with trail emitters that spawn smoothly at any speed, and layered bursts on impact
+5. An animated flame shader driven by a packed RGB mask, used for both the fireball's head and the campfire
+
+### Stage 2.2: Lighting
+
+The scene's light does the shading. Scene lighting and a lit ground (the same slate grey as the background),
+lit particles (normals from masks and shared volumes, liquid shading), HDR with bloom, emissive particles, incandescence (puffs that burn and
+then cool into their own smoke), screen-space distortion, and point lights cast by effects.
+
+Showcase: Fireball and Campfire rebuilt as burning matter beside their toon versions, Water Geyser, and
+Arcane Blink.
+
+### Stage 2.3: Geometry
+
+Effects with real geometry, touching the scene's. Mesh particles with collision and bounce, ribbons,
+decals and ground marks, and soft particles.
+
+Showcase: Earth Slam, Frost Nova, Magic Missile (ribbon trails), and the fireball's trail and scorch mark.
+
+### Stage 2.4: Performance
+
+A stress testbed at scale, then measured optimizations: per-emitter bucketing, batched draws, sorting,
+parallel simulation, and overdraw.
+
 ## Future Studies
 
-Control Schemes, UI, Special Effects
+Control Schemes, UI
