@@ -1,5 +1,6 @@
 ﻿using System.Reflection;
 using Microsoft.Xna.Framework.Input;
+using Synthapixel.MonoGame.AgentTools;
 using Study1.Game;
 
 using var game = new Game();
@@ -22,5 +23,11 @@ if (keysField != null)
         keyList.EnsureCapacity(8);
     }
 }
+
+AgentTools.Attach(game, args, new()
+{
+    ShowHud = true,
+    Notes = "Controls:\nWASD - Move camera\nR - Raise/Lower heads\nEsc - Exit",
+});
 
 game.Run();
