@@ -1,0 +1,46 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Study2.Game.Particles;
+
+namespace Study2.Game;
+
+public partial class Game
+{
+    // Enough for every per-emitter path, including the sorts that only run with two or more particles.
+    private const int PrewarmParticlesPerEmitter = 4;
+
+    /// <summary>
+    /// Draws the whole scene at load, once with a few particles from every registered emitter (every
+    /// particle permutation, the distortion pass and its composite) and once without (the plain
+    /// composite), then restores the particle state. First use otherwise costs a hitch on the first
+    /// frame and the first time each effect fires: JIT of the draw and particle paths, one-time type
+    /// initialization, and GPU setup for the first draw of each shader permutation (cf. Unity's
+    /// ShaderVariantCollection.WarmUp, Unreal's PSO precaching). Simulation is unaffected: the RNG,
+    /// emitters and particle pool are put back exactly as they were.
+    /// </summary>
+    private void Prewarm()
+    {
+        var emitters = (ParticleEmitter[])_particleEmitters.Clone();
+        var rng = _rng;
+        var simulationTime = _simulationTime;
+        _rng = new Random(0);
+
+        for (short id = 0; id < _nextEmitterId; ++id)
+        {
+            if (!_particleEmitters[id].IsActive)
+                continue;
+            for (int i = 0; i < PrewarmParticlesPerEmitter; ++i)
+                SpawnBillboardParticle(in _particleEmitters[id], id);
+        }
+        UpdateParticles(1f / 60f);
+
+        UpdateCamera();
+        DrawScene();
+
+        _activeParticleCount = 0;
+        DrawScene();
+        Array.Copy(emitters, _particleEmitters, emitters.Length);
+        _rng = rng;
+        _simulationTime = simulationTime;
+    }
+}

@@ -1,0 +1,29 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Study2.ContentFramework\Study2.ContentFramework.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MonoGame.Framework.Content.Pipeline" Version="3.8.5" />
+    <PackageReference Include="MonoGame.Framework.Native" Version="3.8.5">
+      <PrivateAssets>All</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="MonoGame.Library.FreeType" Version="2.13.2.3" />
+    <PackageReference Include="MonoGame.Library.MojoShader" Version="1.0.0.5" />
+    <PackageReference Include="MonoGame.Tool.Basisu" Version="2.0.2.1" />
+    <PackageReference Include="MonoGame.Tool.Crunch" Version="1.0.4.7" />
+    <PackageReference Include="MonoGame.Tool.Dxc" Version="1.8.2505.11" />
+    <PackageReference Include="MonoGame.Tool.FFmpeg" Version="7.0.0.10" />
+    <PackageReference Include="MonoGame.Tool.FFprobe" Version="7.0.0.10" />  
+    <PackageReference Include="SharpGLTF.Core" Version="1.0.3" />    
+  </ItemGroup>
+
+</Project>
