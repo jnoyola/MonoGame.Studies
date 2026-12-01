@@ -1,4 +1,5 @@
-﻿using Study1.Game;
+﻿using Synthapixel.MonoGame.AgentTools;
+using Study1.Game;
 
 using var game = new Game();
 
@@ -9,5 +10,11 @@ if (keyboardUtil != null)
 {
     System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(keyboardUtil.TypeHandle);
 }
+
+AgentTools.Attach(game, args, new()
+{
+    ShowHud = true,
+    Notes = "Controls:\nWASD - Move\nF - Wave\nQE - Open/Close hands\nR - Raise/Lower head\nT - Toggle heavy breathing\nEsc - Exit",
+});
 
 game.Run();
