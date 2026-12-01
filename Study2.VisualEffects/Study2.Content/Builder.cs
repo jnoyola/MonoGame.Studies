@@ -33,9 +33,15 @@ public class Builder : ContentBuilder
 
         content.Include("Effects/Particle.fx");
         content.Include("Effects/FireBillboardEffect2.fx");
+        content.Include("Effects/Ground.fx");
+        content.Include("Effects/LitModel.fx");
+        content.Include("Effects/PostProcess.fx");
 
         content.Include("Masks/fireball_mask.png");
         content.Include("Masks/campfire_mask.png");
+        content.Include("Masks/smoke_masks.png");
+        content.Include("Masks/ripple_mask.png");
+        content.Include("Masks/shock_mask.png");
 
         content.Include("Models/campfire_logs.fbx");
 

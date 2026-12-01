@@ -17,6 +17,8 @@ public struct Particle : IComparable<Particle>
 
     public required Vector2 Size;
     public required Vector2 SizeRandomFactor;
+    /// <summary>Multiplier on the emitter's Size curve (<see cref="ParticleEmitter.SizeScaleRandomness"/>).</summary>
+    public float SizeScale;
 
     public required Color Color;
     public required short ColorRandomFactorR;
@@ -30,6 +32,8 @@ public struct Particle : IComparable<Particle>
     public required float Lifetime;
 
     public Vector3 Orientation;
+    /// <summary>Stopped on the ground (<see cref="ParticleEmitter.GroundCollision"/>): no longer integrated.</summary>
+    public bool Resting;
     public float DistanceSquared;
 
     /// <summary>

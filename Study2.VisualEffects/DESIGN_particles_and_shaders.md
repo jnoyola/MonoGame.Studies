@@ -54,7 +54,7 @@ alternative.
   files; moving them to content files is the follow-up.
 
 ### Prewarm at load
-- **What:** At load, `Game.PrewarmParticles` spawns a few particles per registered emitter, simulates
+- **What:** At load, `Game.Prewarm` spawns a few particles per registered emitter, simulates
   one step and draws them, then restores every bit of state it touched.
 - **Why:** The first spell otherwise hitched by about 14 ms (JIT of the particle paths, plus first-draw
   GPU setup), which a player feels as a stutter on their first cast. Pre-JIT through

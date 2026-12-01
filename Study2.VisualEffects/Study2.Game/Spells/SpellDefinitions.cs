@@ -17,6 +17,23 @@ public static class SpellDefinitions
     private static readonly HeatPalette FlashPalette = new(
         new Color(255, 203, 93), new Color(255, 255, 129), new Color(255, 250, 225), new Color(255, 255, 255));
 
+    // Both fireballs light what they pass, then flash at the impact: a brief light of about 2-3x the
+    // explosion's radius, fading as the fire core cools.
+    private static readonly EffectLightDefinition FireballFlightLight = new()
+    {
+        Color = new Vector3(1.0f, 0.42f, 0.12f) * 1.4f,
+        Radius = 6f,
+        Flicker = 0.15f,
+        FlickerFrequency = 12f,
+    };
+    private static readonly EffectLightDefinition FireballImpactLight = new()
+    {
+        Color = new Vector3(1.0f, 0.45f, 0.15f) * 2.6f,
+        Radius = 9f,
+        Lifetime = 0.7f,
+        Intensity = new FloatCurve(1f, new FloatCurve.Key(0.15f, 0.7f), new FloatCurve.Key(0.5f, 0.2f), 0f),
+    };
+
     /// <summary>
     /// Big fireball: eased flight, large banded head, thin delicate smoke ribbon, and a spherical
     /// ("D&D") impact that blossoms outward, then rolls up into smoke.
@@ -31,6 +48,8 @@ public static class SpellDefinitions
             FlightTime = 0.5f,
             EaseExponent = 1.6f,
             Flame = new FlameSettings { Scale = new Vector2(2.0f, 3.5f) },
+            FlightLight = FireballFlightLight,
+            ImpactLight = FireballImpactLight,
             Trail =
             [
                 new TrailEmitter(TrailSmoke(), EmissionRate: 400f, OffsetBehindHead: 0.75f),
@@ -119,6 +138,143 @@ public static class SpellDefinitions
         };
     }
 
+    /// <summary>
+    /// The fireball as burning matter: the same flight and blossom motion as <see cref="Fireball"/>, but
+    /// nothing is painted on. The head, sparks and flash are HDR light that blooms, and the explosion is
+    /// one set of burning puffs that cool into their own lit smoke (<see cref="ParticleEmitter.Incandescence"/>),
+    /// instead of a fire layer cross-fading with a separate smoke layer.
+    /// </summary>
+    public static ProjectileDefinition FireballPyro()
+    {
+        const float NearlyFullSphere = 5.0f;
+
+        return new ProjectileDefinition
+        {
+            Name = "Fireball (incandescent)",
+            FlightTime = 0.5f,
+            EaseExponent = 1.6f,
+            Flame = null,                                      // the head is light, built from emissive particles
+            FlightLight = FireballFlightLight,
+            ImpactLight = FireballImpactLight,
+            Trail =
+            [
+                new TrailEmitter(SoftTrailSmoke(), EmissionRate: 400f, OffsetBehindHead: 1.2f),
+                new TrailEmitter(TrailSparks() with { Emissive = 2f }, EmissionRate: 240f, OffsetBehindHead: 0.5f),
+                // Head: a soft orange glow left behind in a short, fading comet, around a white-hot core.
+                new TrailEmitter(new ParticleEmitter
+                {
+                    Position = Vector3.Zero,
+                    Direction = Vector3.Backward,
+                    Spread = 0.4f,
+                    Speed = 0.5f,
+                    Size = new Vector2Curve(new Vector2(1.2f, 1.2f), new Vector2(0.45f, 0.45f)),
+                    SizeRandomness = new Vector2(0.15f, 0.15f),
+                    RotationRandomness = MathHelper.TwoPi,
+                    Color = new ColorCurve(
+                        new Color(255, 150, 60, 255),
+                        new ColorCurve.Key(0.4f, new Color(255, 100, 35, 170)),
+                        new Color(220, 60, 20, 0)),
+                    EdgeHardness = 0.15f,
+                    NoiseStrength = 0.3f,
+                    NoiseScale = 2.5f,
+                    Emissive = 1.3f,
+                    Lifetime = 0.07f,                          // a short comet; a real trail is a ribbon (stage 2.3)
+                    LifetimeRandomness = 0.02f,
+                    EmissionRate = 0,
+                    SortOrder = 3,
+                    OrientationMode = ParticleOrientationMode.CameraFacing,
+                }, EmissionRate: 360f, OffsetBehindHead: 0f),
+                new TrailEmitter(new ParticleEmitter
+                {
+                    Position = Vector3.Zero,
+                    Direction = Vector3.Backward,
+                    Spread = 0f,
+                    Speed = 0f,
+                    Size = new Vector2Curve(new Vector2(0.6f, 0.6f), new Vector2(0.3f, 0.3f)),
+                    Color = new ColorCurve(new Color(255, 240, 200, 255), new Color(255, 200, 120, 0)),
+                    EdgeHardness = 0.3f,
+                    Emissive = 2.5f,
+                    Lifetime = 0.05f,
+                    EmissionRate = 0,
+                    SortOrder = 4,
+                    OrientationMode = ParticleOrientationMode.CameraFacing,
+                }, EmissionRate: 300f, OffsetBehindHead: 0f),
+            ],
+            Impact =
+            [
+                // Burning puffs: the toon fireball's blossom-and-halt motion,
+                // then they rise, swell and drift as smoke. Temperature falls fast: fire for ~0.3 s, the
+                // rims cooling first, then the same puffs are lit smoke for the rest of their life.
+                new BurstLayer(PyroStyle.SoftSmoke(new ParticleEmitter
+                {
+                    Position = Vector3.Zero,
+                    Direction = Vector3.Up,
+                    Spread = NearlyFullSphere,
+                    Speed = new FloatCurve(16f, new FloatCurve.Key(0.08f, 1.0f), 0.2f), // flies outward, halts, then drifts
+                    SpeedRandomness = 3f,
+                    Drag = 7f,
+                    WorldAcceleration = new Vector3(0f, 2.2f, 0f),
+                    TurbulenceStrength = 8f,
+                    TurbulenceFrequency = 0.4f,
+                    TurbulenceScrollSpeed = 0.5f,
+                    Size = new Vector2Curve(
+                        new Vector2(0.9f, 0.9f),               // born overlapping and swell more than they travel: one mass
+                        new Vector2Curve.Key(0.08f, new Vector2(2.3f, 2.3f)),
+                        new Vector2Curve.Key(0.35f, new Vector2(3.4f, 3.4f)),
+                        new Vector2(4.6f, 4.6f)),
+                    SizeRandomness = new Vector2(0.8f, 0.8f),
+                    RotationSpeedRandomness = 0.8f,            // slow roll: the cloud churns rather than sitting still
+                    Color = new ColorCurve(                    // smoke albedo and density; the fire is the glow on top
+                        new Color(PyroStyle.Soot, (byte)225),
+                        new ColorCurve.Key(0.25f, new Color(PyroStyle.Soot, (byte)180)),
+                        new ColorCurve.Key(0.6f, new Color(PyroStyle.Smoke, (byte)115)),
+                        new Color(PyroStyle.ThinSmoke, (byte)0)),
+                    Lifetime = 2.2f,
+                    LifetimeRandomness = 0.5f,
+                    EmissionRate = 0,
+                    SortOrder = 1,
+                    OrientationMode = ParticleOrientationMode.CameraFacing,
+                }) with
+                {
+                    // Peak HDR ~1.8 at birth: hotter clipped the whole ball to flat white/yellow; this keeps
+                    // the white-hot centre to the bloom and shows the orange-to-red gradient.
+                    Incandescence = 1.4f,
+                    HeatPalette = PyroStyle.Palette,
+                    Heat = new FloatCurve(1.05f, new FloatCurve.Key(0.1f, 0.6f), new FloatCurve.Key(0.25f, 0.08f), 0f),
+                    EdgeHardness = 0.3f,                       // softer and more broken than the dust: no round puff outlines
+                    NoiseStrength = 0.65f,
+                    VolumeNormalRadius = 3f,
+                    VolumeNormalAmount = 0.7f,                 // shade the cloud as one mass
+                    MaskBump = PyroStyle.SmokeBump,
+                }, Count: 30, BurstAim.Up, InheritsVelocity: false),
+
+                new BurstLayer(ImpactSparks(spread: NearlyFullSphere, inheritance: 0f, speedScale: 1f, sizeScale: 1f) with { Emissive = 2f },
+                    Count: 55, BurstAim.Up, InheritsVelocity: false),
+
+                new BurstLayer(Embers(sizeScale: 1f) with { Emissive = 2f, SortOrder = 2 }, Count: 16, BurstAim.Up, InheritsVelocity: false),
+
+                // Flash: HDR light, not a painted disc; the bloom makes the white-hot centre.
+                new BurstLayer(new ParticleEmitter
+                {
+                    Position = Vector3.Zero,
+                    Direction = Vector3.Up,
+                    Spread = 0f,
+                    Speed = 0f,
+                    Size = new Vector2Curve(new Vector2(2.0f, 2.0f), new Vector2(2.8f, 2.8f)),
+                    Color = new ColorCurve(new Color(255, 205, 130, 255), new Color(255, 130, 50, 0)), // warm: fire, not a white disc
+                    EdgeHardness = 0.25f,
+                    NoiseStrength = 0.4f,
+                    NoiseScale = 3f,
+                    Emissive = 1.8f,
+                    Lifetime = 0.08f,
+                    EmissionRate = 0,
+                    SortOrder = 4,
+                    OrientationMode = ParticleOrientationMode.CameraFacing,
+                }, Count: 1, BurstAim.Up, InheritsVelocity: false),
+            ],
+        };
+    }
+
     // ---------------------------------------------------------------- shared layers
 
     /// <summary>Thin, delicate smoke ribbon: single layer, erodes to wisps, fades.</summary>
@@ -157,6 +313,33 @@ public static class SpellDefinitions
         EmissionRate = 0,
         OrientationMode = ParticleOrientationMode.CameraFacing,
     };
+
+    /// <summary>The toon trail smoke's motion, in the soft lit gas language.</summary>
+    private static ParticleEmitter SoftTrailSmoke() => PyroStyle.SoftSmoke(new()
+    {
+        Position = Vector3.Zero,
+        Direction = Vector3.Backward,
+        Spread = 1.1f,
+        Speed = new FloatCurve(1.2f, new FloatCurve.Key(0.3f, 0.5f), 0.3f), // gentle outward push: young puffs stay together
+        SpeedRandomness = 1f,
+        VelocityInheritanceFactor = 0.3f,
+        Drag = 8f,
+        WorldAcceleration = new Vector3(0f, 1.5f, 0f),
+        TurbulenceStrength = 15f,
+        TurbulenceFrequency = 0.4f,
+        TurbulenceScrollSpeed = 0.5f,
+        Size = new Vector2Curve(
+            new Vector2(0.16f, 0.16f),
+            new Vector2Curve.Key(0.11f, new Vector2(0.48f, 0.48f)),
+            new Vector2Curve.Key(0.45f, new Vector2(1.2f, 1.2f)),
+            new Vector2(1.85f, 1.85f)),
+        SizeRandomness = new Vector2(0.24f, 0.24f),
+        Color = PyroStyle.SmokeColor(peakAlpha: 85),     // ~400/s overlap: modest per-puff alpha or the ribbon turns into a dark tube
+        Lifetime = 1.6f,
+        LifetimeRandomness = 0.4f,
+        EmissionRate = 0,
+        OrientationMode = ParticleOrientationMode.CameraFacing,
+    }) with { VolumeNormalAmount = 0f };       // the emitter rides the head, so no shared volume: each puff self-shades
 
     /// <summary>Trail sparks: bright at birth, front-loaded, short-lived streaks.</summary>
     private static ParticleEmitter TrailSparks() => new()

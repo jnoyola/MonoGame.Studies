@@ -11,6 +11,9 @@ public class Grid(uint width, Color? color = null) : IDisposable
 
     public Matrix WorldMatrix { get; set; } = Matrix.Identity;
 
+    /// <summary>The grid's effect, for settings such as fog; null before <see cref="Initialize"/>.</summary>
+    public BasicEffect? Effect => _effect;
+
     public void Initialize(GraphicsDevice graphicsDevice)
     {
         _effect = new BasicEffect(graphicsDevice)

@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Study2.Game.Effects;
+using Study2.Game.Rendering;
 using Study2.Game.Vfx;
 
 namespace Study2.Game.Spells;
@@ -14,26 +15,28 @@ public sealed class ProjectileEffect
     private readonly IParticleHost _host;
     private readonly short[] _trailIds;
     private readonly BurstEffect _impact;
+    private EffectLight _flightLight;
+    private EffectLight _impactLight;
 
     public ProjectileEffect(ProjectileDefinition definition, IParticleHost host, QuadMesh quad)
     {
         Definition = definition;
         _host = host;
 
-        var flame = definition.Flame;
-        Flame = new BillboardFlameComponent2(quad)
-        {
-            MaskAsset = flame.Mask,
-            Scale = flame.Scale,
-            ColorBase = flame.ColorBase,
-            ColorScale = flame.ColorScale,
-            TimeScale = flame.TimeScale,
-            BillboardMode = FlameBillboardMode.CameraFacing,
-            HeatTurbulence = flame.HeatTurbulence,
-            WarpStrength = flame.WarpStrength,
-            WarpScale = flame.WarpScale,
-            WarpSpeed = flame.WarpSpeed,
-        };
+        if (definition.Flame is { } flame)
+            Flame = new BillboardFlameComponent2(quad)
+            {
+                MaskAsset = flame.Mask,
+                Scale = flame.Scale,
+                ColorBase = flame.ColorBase,
+                ColorScale = flame.ColorScale,
+                TimeScale = flame.TimeScale,
+                BillboardMode = FlameBillboardMode.CameraFacing,
+                HeatTurbulence = flame.HeatTurbulence,
+                WarpStrength = flame.WarpStrength,
+                WarpScale = flame.WarpScale,
+                WarpSpeed = flame.WarpSpeed,
+            };
 
         _trailIds = new short[definition.Trail.Length];
         for (int i = 0; i < _trailIds.Length; ++i)
@@ -45,10 +48,15 @@ public sealed class ProjectileEffect
         }
 
         _impact = new BurstEffect(definition.Impact, host);
+        if (definition.FlightLight is { } flightLight)
+            _flightLight = new EffectLight(flightLight, seed: 11f);
+        if (definition.ImpactLight is { } impactLight)
+            _impactLight = new EffectLight(impactLight, seed: 23f);
     }
 
     public ProjectileDefinition Definition { get; }
-    public BillboardFlameComponent2 Flame { get; }
+    /// <summary>The billboard head, or null when the definition builds its head from particles.</summary>
+    public BillboardFlameComponent2? Flame { get; }
 
     /// <summary>Where the head is: in flight, the eased position; after impact, the target.</summary>
     public Vector3 HeadPosition { get; private set; }
@@ -60,7 +68,7 @@ public sealed class ProjectileEffect
     public float Elapsed { get; private set; }
     public Vector3 Direction => Vector3.Normalize(Target - Start);
 
-    public void Initialize(ContentManager content, FireEffect2 effect) => Flame.Initialize(content, effect);
+    public void Initialize(ContentManager content, FireEffect2 effect) => Flame?.Initialize(content, effect);
 
     public void Launch(Vector3 start, Vector3 target)
     {
@@ -69,6 +77,8 @@ public sealed class ProjectileEffect
         Elapsed = 0f;
         InFlight = true;
         SetFlight(0f);
+        if (_flightLight.Definition is not null)
+            _flightLight.Start(HeadPosition);
 
         for (int i = 0; i < _trailIds.Length; ++i)
         {
@@ -81,7 +91,10 @@ public sealed class ProjectileEffect
 
     public void Update(float deltaTime)
     {
-        Flame.Update(deltaTime);
+        Flame?.Update(deltaTime);
+        _flightLight.Update(deltaTime);
+        _impactLight.Update(deltaTime);
+        _impact.Update(deltaTime);
         if (!InFlight)
             return;
 
@@ -93,8 +106,12 @@ public sealed class ProjectileEffect
         }
 
         HeadPosition = Target;
-        Flame.Position = Target;
+        if (Flame is not null)
+            Flame.Position = Target;
         _impact.Trigger(Target, Direction, Velocity);
+        _flightLight.Stop();
+        if (_impactLight.Definition is not null)
+            _impactLight.Start(Target);
         foreach (var id in _trailIds)
         {
             ref var emitter = ref _host.Emitter(id);
@@ -104,10 +121,17 @@ public sealed class ProjectileEffect
         InFlight = false;
     }
 
+    /// <summary>Adds the effect's lit lights to this frame's lights.</summary>
+    public void AddLights(PointLightList lights)
+    {
+        _flightLight.AddTo(lights);
+        _impactLight.AddTo(lights);
+    }
+
     public void Draw(Vector3 cameraPosition, Matrix view, Matrix projection)
     {
         if (InFlight)
-            Flame.Draw(cameraPosition, view, projection);
+            Flame?.Draw(cameraPosition, view, projection);
     }
 
     /// <summary>Places the head and trail emitters at normalized flight time t (0..1).</summary>
@@ -120,13 +144,18 @@ public sealed class ProjectileEffect
         var back = -Vector3.Normalize(delta);
 
         HeadPosition = headPos;
-        Flame.Position = headPos;   // quad base = head; the quad extends along Up (back)
-        Flame.Up = back;
+        _flightLight.Position = headPos;
+        if (Flame is not null)
+        {
+            Flame.Position = headPos;   // quad base = head; the quad extends along Up (back)
+            Flame.Up = back;
+        }
+        var length = Flame?.Scale.Y ?? 1f;
 
         for (int i = 0; i < _trailIds.Length; ++i)
         {
             ref var emitter = ref _host.Emitter(_trailIds[i]);
-            emitter.Position = headPos + back * (Definition.Trail[i].OffsetBehindHead * Flame.Scale.Y);
+            emitter.Position = headPos + back * (Definition.Trail[i].OffsetBehindHead * length);
             emitter.Direction = back;
             emitter.Velocity = Velocity;
         }

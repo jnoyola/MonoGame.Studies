@@ -19,14 +19,20 @@ public sealed class ProjectileDefinition
     /// <summary>Position follows t^EaseExponent (1 = constant speed; >1 eases in).</summary>
     public float EaseExponent { get; init; } = 1.6f;
 
-    /// <summary>The mask-driven billboard flame at the head.</summary>
-    public required FlameSettings Flame { get; init; }
+    /// <summary>The mask-driven billboard flame at the head, or null when the head is built from particles.</summary>
+    public FlameSettings? Flame { get; init; }
 
     /// <summary>Emitters that follow the head during flight.</summary>
     public TrailEmitter[] Trail { get; init; } = [];
 
     /// <summary>Burst layers fired on impact; Forward aims along the flight.</summary>
     public BurstLayer[] Impact { get; init; } = [];
+
+    /// <summary>Light carried by the head in flight (lit from launch to impact), if any.</summary>
+    public EffectLightDefinition? FlightLight { get; init; }
+
+    /// <summary>Light flashed at the impact point (should have a lifetime), if any.</summary>
+    public EffectLightDefinition? ImpactLight { get; init; }
 }
 
 /// <summary>Settings applied to the mask-driven billboard flame head.</summary>
@@ -51,5 +57,5 @@ public sealed class FlameSettings
 
 /// <param name="Emitter">Template; position, direction and velocity are driven by the projectile.</param>
 /// <param name="EmissionRate">Particles per second while in flight.</param>
-/// <param name="OffsetBehindHead">Spawn point behind the head, as a fraction of the flame length.</param>
+/// <param name="OffsetBehindHead">Spawn point behind the head, as a fraction of the flame length (in world units when there is no flame).</param>
 public sealed record TrailEmitter(ParticleEmitter Emitter, float EmissionRate, float OffsetBehindHead);

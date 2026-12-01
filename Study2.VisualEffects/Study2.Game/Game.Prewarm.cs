@@ -10,13 +10,15 @@ public partial class Game
     private const int PrewarmParticlesPerEmitter = 4;
 
     /// <summary>
-    /// Runs every registered emitter through spawn, simulation and drawing once at load, then restores
-    /// the particle state. First use otherwise costs a hitch the first time an effect fires (measured
-    /// 14.5 ms in Debug: JIT of the particle paths, one-time type initialization, and GPU setup for the
-    /// first instanced draw of each shader permutation). Simulation is unaffected: the RNG, emitters
-    /// and particle pool are put back exactly as they were.
+    /// Draws the whole scene at load, once with a few particles from every registered emitter (every
+    /// particle permutation, the distortion pass and its composite) and once without (the plain
+    /// composite), then restores the particle state. First use otherwise costs a hitch on the first
+    /// frame and the first time each effect fires: JIT of the draw and particle paths, one-time type
+    /// initialization, and GPU setup for the first draw of each shader permutation (cf. Unity's
+    /// ShaderVariantCollection.WarmUp, Unreal's PSO precaching). Simulation is unaffected: the RNG,
+    /// emitters and particle pool are put back exactly as they were.
     /// </summary>
-    private void PrewarmParticles()
+    private void Prewarm()
     {
         var emitters = (ParticleEmitter[])_particleEmitters.Clone();
         var rng = _rng;
@@ -32,10 +34,11 @@ public partial class Game
         }
         UpdateParticles(1f / 60f);
 
-        GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer | ClearOptions.Stencil, Background, 1f, 0);
-        DrawParticles();
+        UpdateCamera();
+        DrawScene();
 
         _activeParticleCount = 0;
+        DrawScene();
         Array.Copy(emitters, _particleEmitters, emitters.Length);
         _rng = rng;
         _simulationTime = simulationTime;

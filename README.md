@@ -62,12 +62,12 @@ This study includes the following:
 
 ## Study 2: Visual Effects
 
-*In progress: stage 2.1 is built; the later stages are the plan.*
+*In progress: stages 2.1 and 2.2 are built; the later stages are the plan.*
 
 | Stage | Branch | Diff to Previous |
 | ----- | ------ | ---------------- |
 | **Stage 2.1** | [study-2.1](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.1) | - |
-| **Stage 2.2** | study-2.2 | study-2.1>2.2 |
+| **Stage 2.2** | [study-2.2](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.2) | [study-2.1>2.2](https://github.com/jnoyola/MonoGame.Studies/compare/study-2.1...study-2.2) |
 | **Stage 2.3** | study-2.3 | study-2.2>2.3 |
 | **Stage 2.4** | study-2.4 | study-2.3>2.4 |
 
@@ -96,12 +96,23 @@ This study includes the following:
 
 ### Stage 2.2: Lighting
 
-The scene's light does the shading. Scene lighting and a lit ground (the same slate grey as the background),
-lit particles (normals from masks and shared volumes, liquid shading), HDR with bloom, emissive particles, incandescence (puffs that burn and
-then cool into their own smoke), screen-space distortion, and point lights cast by effects.
+<p align="center">
+<img src="./Docs/Images/study-2.2.png" width="600" />
+</p>
 
-Showcase: Fireball and Campfire rebuilt as burning matter beside their toon versions, Water Geyser, and
-Arcane Blink.
+Next the scene gets a light, and the effects are lit by it. The effects stand in two staggered rows. In
+front, the fireball and campfire are rebuilt as burning matter, whose puffs glow by temperature in HDR and
+bloom, then cool into their own lit smoke; the toon originals from 2.1 stand behind them for comparison, and
+both fires cast flickering light on the ground and the logs. Further along, an arcane blink pinches space in around the caster, then
+snaps it back as a refracting shockwave, and behind it a water geyser erupts as glossy lit water with white
+froth. The one-shot effects peak on the same beat.
+
+This study includes the following:
+1. Scene lighting shared by every surface: a key light, sky and ground ambient, and fog, with the ground lit to match the background exactly
+2. Point lights cast by effects, with intensity and flicker over their life, on the ground, models and lit particles
+3. Lit particles: normals from mask gradients and shared volumes, mask variants, and liquid shading (glints, translucency, Fresnel)
+4. HDR rendering with threshold bloom, emissive particles, and incandescent particles that burn and cool into smoke
+5. Screen-space distortion, and timed burst layers for effects that play out over time
 
 ### Stage 2.3: Geometry
 
