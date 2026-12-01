@@ -11,8 +11,6 @@ public class Game : Microsoft.Xna.Framework.Game
 {
     private readonly GraphicsDeviceManager _graphics;
 
-    private HeadsUpDisplay _hud;
-
     private Matrix _cameraProjection;
     
     private Grid? _grid;
@@ -39,8 +37,6 @@ public class Game : Microsoft.Xna.Framework.Game
         IsMouseVisible = true;
         Content.RootDirectory = "Content";
 
-        _hud = new HeadsUpDisplay("Controls:\nWASD - Move\nEsc - Exit");
-
         _characterTransform = Matrix.Identity;
         _characterHeading = Vector3.UnitZ;
         _characterSpeed = 4f;
@@ -54,8 +50,6 @@ public class Game : Microsoft.Xna.Framework.Game
     protected override void LoadContent()
     {
         ReaderRegistry.Initialize();
-
-        _hud.LoadContent(Content, GraphicsDevice);
 
         _cameraProjection = Matrix.CreatePerspectiveFieldOfView(
             MathHelper.ToRadians(45),
@@ -115,6 +109,8 @@ public class Game : Microsoft.Xna.Framework.Game
         _characterTransform = Matrix.CreateWorld(_characterTransform.Translation, -_characterHeading, Vector3.Up);
         _characterVelocity = _characterInstructedVelocity;
         _characterTransform.Translation += _characterVelocity;
+
+        base.Update(gameTime);
     }
 
     protected override void Draw(GameTime gameTime)
@@ -130,7 +126,7 @@ public class Game : Microsoft.Xna.Framework.Game
         _grid?.Draw(cameraView, _cameraProjection);
         DrawCharacter(gameTime, cameraView);
 
-        _hud?.Draw(gameTime);
+        base.Draw(gameTime);
     }
 
     private void DrawCharacter(GameTime gameTime, Matrix cameraView)
@@ -185,7 +181,6 @@ public class Game : Microsoft.Xna.Framework.Game
             {
                 _skinnedEffect.CurrentTechnique.Passes[effectPassIndex].Apply();
                 GraphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, mesh.PrimitiveCount);
-                _hud.CountPolygons(mesh.PrimitiveCount);
             }
         }
     }
