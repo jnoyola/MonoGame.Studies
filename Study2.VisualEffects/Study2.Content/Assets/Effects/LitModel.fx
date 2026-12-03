@@ -1,12 +1,14 @@
 // LitModel.fx
 // Vertex-coloured opaque models lit like the ground: the scene light, the point lights cast by effects,
-// and distance fog (see Study2.Game/Rendering/LitModel.cs). Replaces BasicEffect, which has no point lights.
+// decals, and distance fog (see Study2.Game/Rendering/LitModel.cs). Replaces BasicEffect, which has no point lights.
 
 #include "Macros.fxh"
 #include "Lighting.fxh"
 
 LIGHTING_PARAMETERS
 #include "LightingFunctions.fxh"
+#include "Decals.fxh"
+#include "SceneDepth.fxh"
 
 float4x4 World;      // uniform scale only: normals use its upper 3x3
 float4x4 ViewProj;
@@ -38,12 +40,14 @@ VSOutput VSLitModel(VSInput vin)
     return vout;
 }
 
-float4 PSLitModel(VSOutput pin) : SV_Target0
+OpaqueOutput PSLitModel(VSOutput pin)
 {
     float3 n = normalize(pin.Normal);
     float3 light = SceneLight(n, saturate(dot(n, KeyDirection))) + PointLighting(pin.WorldPos, n);
-    float3 rgb = ApplyFog(pin.Color.rgb * light, distance(pin.WorldPos, CameraPosition));
-    return float4(rgb, 1.0);
+    float3 emission;
+    float3 albedo = ApplyDecals(pin.Color.rgb, pin.WorldPos, n, emission);
+    float d = distance(pin.WorldPos, CameraPosition);
+    return OpaqueResult(float4(ApplyFog(albedo * light + emission, d), 1.0), d);
 }
 
 TECHNIQUE(LitModel, VSLitModel, PSLitModel);

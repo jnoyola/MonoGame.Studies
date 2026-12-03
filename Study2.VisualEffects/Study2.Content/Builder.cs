@@ -36,14 +36,21 @@ public class Builder : ContentBuilder
         content.Include("Effects/Ground.fx");
         content.Include("Effects/LitModel.fx");
         content.Include("Effects/PostProcess.fx");
+        content.Include("Effects/MeshParticle.fx");
 
         content.Include("Masks/fireball_mask.png");
         content.Include("Masks/campfire_mask.png");
         content.Include("Masks/smoke_masks.png");
         content.Include("Masks/ripple_mask.png");
         content.Include("Masks/shock_mask.png");
+        content.Include("Masks/crack_mask.png");
+        content.Include("Masks/scorch_mask.png");
+        content.Include("Masks/toon_scorch_mask.png");
+        content.Include("Masks/frost_mask.png");
 
         content.Include("Models/campfire_logs.fbx");
+        content.Include("Models/rocks.fbx");
+        content.Include("Models/ice.fbx");
 
         return content;
     }

@@ -2,6 +2,17 @@
 #include "Lighting.fxh"
 
 DECLARE_TEXTURE(ShapeTexture, 0);   // optional shape mask (R), used when UseShapeTexture > 0
+// r = the opaque scene's distance from the camera (SceneDepth.fxh); one texel per pixel, unfiltered.
+texture SceneDepth;
+sampler2D SceneDepthSampler = sampler_state
+{
+    Texture = <SceneDepth>;
+    MinFilter = Point;
+    MagFilter = Point;
+    MipFilter = Point;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
 
 cbuffer Parameters : register(b0)
 {
@@ -18,6 +29,7 @@ cbuffer Parameters : register(b0)
     float UseShapeTexture; // > 0: the shape field is ShapeTexture.r instead of the radial falloff
     float TextureVariants; // ShapeTexture is a horizontal strip of this many masks; each particle picks one
     float Emissive;   // > 0: additive light at this HDR intensity (blooms above 1); unlit
+    float EmissiveOpacity; // emissive only: how much it also covers what's behind (0 = purely additive)
     float Lit;        // > 0: shaded by the scene light and point lights with a hemisphere normal (Color = albedo)
     float MaskBump;   // lit + shape texture: > 0 = bend the normal by the mask's gradient (height-to-normal)
     float4 VolumeNormal; // lit only: xyz = volume centre, w = radius (0 = off): normals from a shared volume
@@ -25,8 +37,9 @@ cbuffer Parameters : register(b0)
     float2 Specular;   // lit only: x = strength (0 = off), y = Blinn-Phong exponent
     float2 Transmission; // lit only: light scattered through thin matter: x = from the key (forward), y = ambient (0 = off)
     float Reflectivity; // lit only: Fresnel reflection of the sky (FogColor) for liquids (0 = off)
-    float2 GroundFade; // x = ground height, y = fade distance (0 = off): soft intersection with the ground
+    float SoftDistance; // > 0: fade out over this distance in front of the opaque scene (soft particles)
     float Distortion; // *_Distortion techniques: world units the scene shifts along the field's slope
+    float Ribbon;     // > 0: drawing ribbons (ParticleEffect_Ribbon): UV.x runs along the band, UV.y = -1..1 across it
     LIGHTING_PARAMETERS
 };
 #include "LightingFunctions.fxh"
@@ -56,9 +69,12 @@ struct VSOutput
     float EdgeHardness : TEXCOORD1;
     float4 Erosion : TEXCOORD2;
     float Heat : TEXCOORD3;
-    float3 BasisX : TEXCOORD4;   // world-space billboard axes after rotation (lit shading)
-    float3 BasisY : TEXCOORD5;
-    float3 BasisZ : TEXCOORD6;   // toward the camera
+    // xyz: world-space billboard axes after rotation (lit shading); Z toward the camera. w: this vertex's
+    // clip-space x, y and w, for soft particles' screen position (every interpolator is in use, and a
+    // matrix in this pixel stage broke its other parameters on DesktopGL).
+    float4 BasisX : TEXCOORD4;
+    float4 BasisY : TEXCOORD5;
+    float4 BasisZ : TEXCOORD6;
     float3 WorldPos : TEXCOORD7;
     float4 ScreenBasis : TEXCOORD8; // resolve-UV change per world unit along BasisX (xy) and BasisY (zw); distortion only
 };
@@ -93,16 +109,19 @@ VSOutput ComputeVSOutput(VSVertexInput vin, VSInstanceInput inst, float3 basisX,
     vout.Erosion = inst.Erosion;
     vout.Heat = inst.Heat;
     // The UV is unrotated, so the axes it maps onto are the rotated basis.
-    vout.BasisX = basisX * c + basisY * s;
-    vout.BasisY = basisY * c - basisX * s;
+    float3 axisX = basisX * c + basisY * s;
+    float3 axisY = basisY * c - basisX * s;
     float3 z = normalize(cross(basisX, basisY));
-    vout.BasisZ = dot(z, CameraPosition - inst.Position) < 0.0 ? -z : z;
+    float3 axisZ = dot(z, CameraPosition - inst.Position) < 0.0 ? -z : z;
+    vout.BasisX = float4(axisX, vout.PositionPS.x);
+    vout.BasisY = float4(axisY, vout.PositionPS.y);
+    vout.BasisZ = float4(axisZ, vout.PositionPS.w);
     vout.WorldPos = worldPos;
     // The rotated sprite axes projected to the screen (per vertex, over a short step so it stays
     // linear), for distortion offsets: the pixel stage then needs no matrix.
     const float step = 0.1;
-    float4 cx = mul(float4(worldPos + vout.BasisX * step, 1.0), ViewProj);
-    float4 cy = mul(float4(worldPos + vout.BasisY * step, 1.0), ViewProj);
+    float4 cx = mul(float4(worldPos + axisX * step, 1.0), ViewProj);
+    float4 cy = mul(float4(worldPos + axisY * step, 1.0), ViewProj);
     float2 c0 = vout.PositionPS.xy / vout.PositionPS.w;
     vout.ScreenBasis = float4(cx.xy / cx.w - c0, cy.xy / cy.w - c0) * float4(0.5, -0.5, 0.5, -0.5) / step;
     return vout;
@@ -171,6 +190,39 @@ VSOutput VSInstancedParticleViewAlignedAxisLocked(VSVertexInput vin, VSInstanceI
     return ComputeVSOutput(vin, inst, basisX, basisY);
 }
 
+// Ribbons: the CPU builds both edges of the band (two vertices per sample along the curve), so the
+// vertex stage only projects them. The band's frame stands in for the sprite basis: X along the ribbon,
+// Y across it, Z its face toward the camera, so lit ribbons shade as round tubes.
+struct VSRibbonInput
+{
+    float3 Position : POSITION0;
+    float2 UV : TEXCOORD0;
+    float4 Color : COLOR0;
+    float EdgeHardness : TEXCOORD1;
+    float4 Erosion : TEXCOORD2;
+    float Heat : TEXCOORD3;
+    float3 Tangent : TEXCOORD4;
+    float3 Side : TEXCOORD5;
+};
+
+VSOutput VSRibbon(VSRibbonInput vin)
+{
+    VSOutput vout;
+    vout.PositionPS = mul(float4(vin.Position, 1.0), ViewProj);
+    vout.UV = vin.UV;
+    vout.Color = vin.Color;
+    vout.EdgeHardness = vin.EdgeHardness;
+    vout.Erosion = vin.Erosion;
+    vout.Heat = vin.Heat;
+    vout.BasisX = float4(vin.Tangent, vout.PositionPS.x);
+    vout.BasisY = float4(vin.Side, vout.PositionPS.y);
+    float3 z = cross(vin.Tangent, vin.Side);
+    vout.BasisZ = float4(dot(z, CameraPosition - vin.Position) < 0.0 ? -z : z, vout.PositionPS.w);
+    vout.WorldPos = vin.Position;
+    vout.ScreenBasis = float4(0.0, 0.0, 0.0, 0.0);
+    return vout;
+}
+
 // -----------------------------------------------------------------------------
 // Pixel Shader
 // -----------------------------------------------------------------------------
@@ -209,9 +261,21 @@ float2 MaskUV(float2 uv, float seed)
 // overdraw and on integrated GPUs. A/B the look before switching.
 float ShapeField(float2 uv, float4 erosion)
 {
-    float field = saturate(1.0 - length(uv));
-    if (UseShapeTexture > 0.0)
-        field = SAMPLE_TEXTURE(ShapeTexture, MaskUV(uv, erosion.y)).r;
+    float field;
+    if (Ribbon > 0.0)
+    {
+        // Across the band: 1 on its centre line, 0 at its edges. A mask spans the band's width, its U
+        // running along the ribbon (wrapping when tiled).
+        field = UseShapeTexture > 0.0
+            ? SAMPLE_TEXTURE(ShapeTexture, float2(uv.x, 0.5 - 0.5 * uv.y)).r
+            : saturate(1.0 - abs(uv.y));
+    }
+    else
+    {
+        field = saturate(1.0 - length(uv));
+        if (UseShapeTexture > 0.0)
+            field = SAMPLE_TEXTURE(ShapeTexture, MaskUV(uv, erosion.y)).r;
+    }
     float noiseStrength = erosion.z;
     if (noiseStrength > 0.0)
     {
@@ -263,9 +327,10 @@ float4 PSInstancedParticle(VSOutput pin) : SV_Target0
         // Lit matter (smoke, dust): treat the sprite as a hemisphere facing the camera so it has a
         // lit side and a shadow side, like the geometry around it. Cf. Unity URP Particles/Lit and
         // Unreal lit translucency with a spherical (normal-mapped) billboard.
-        float2 uv = clamp(pin.UV, -1.0, 1.0);
+        // Ribbons shade as tubes: round across the band, flat along it.
+        float2 uv = Ribbon > 0.0 ? float2(0.0, clamp(pin.UV.y, -1.0, 1.0)) : clamp(pin.UV, -1.0, 1.0);
         float3 bump = 0;
-        if (MaskBump > 0.0 && UseShapeTexture > 0.0)
+        if (MaskBump > 0.0 && UseShapeTexture > 0.0 && Ribbon <= 0.0)
         {
             // Height-to-normal from the mask (cf. Unreal NormalFromHeightmap, normal-mapped lit smoke):
             // each lump of the puff tilts toward or away from the light on its own.
@@ -274,9 +339,9 @@ float4 PSInstancedParticle(VSOutput pin) : SV_Target0
             float ex = e / max(TextureVariants, 1.0);
             float hx = SAMPLE_TEXTURE(ShapeTexture, t + float2(ex, 0)).r - SAMPLE_TEXTURE(ShapeTexture, t - float2(ex, 0)).r;
             float hy = SAMPLE_TEXTURE(ShapeTexture, t - float2(0, e)).r - SAMPLE_TEXTURE(ShapeTexture, t + float2(0, e)).r;
-            bump -= (pin.BasisX * hx + pin.BasisY * hy) * MaskBump;
+            bump -= (pin.BasisX.xyz * hx + pin.BasisY.xyz * hy) * MaskBump;
         }
-        float3 sprite = pin.BasisX * uv.x + pin.BasisY * uv.y + pin.BasisZ * sqrt(saturate(1.0 - dot(uv, uv)));
+        float3 sprite = pin.BasisX.xyz * uv.x + pin.BasisY.xyz * uv.y + pin.BasisZ.xyz * sqrt(saturate(1.0 - dot(uv, uv)));
         if (VolumeNormal.w > 0.0)
         {
             // Normals from one shared volume instead of each sprite's own hemisphere, so many particles
@@ -343,19 +408,26 @@ float4 PSInstancedParticle(VSOutput pin) : SV_Target0
         color.rgb = lit;
     }
     color.a *= alpha;
-    if (GroundFade.y > 0.0)
+    if (SoftDistance > 0.0)
     {
-        // Soft intersection with a flat ground plane: the analytic case of depth-fade soft particles
-        // (Unity Soft Particles, Unreal DepthFade), which in general read the scene depth buffer.
-        color.a *= saturate((pin.WorldPos.y - GroundFade.x) / GroundFade.y);
+        // Soft particles: fade by the gap between this pixel and the opaque surface behind it, so a
+        // sprite meets the ground, a log or a rock in a soft line instead of a hard cut (Unity Soft
+        // Particles, Unreal DepthFade; Lorach, "Soft Particles", NVIDIA 2007). The screen position is
+        // the clip position carried in the basis' w components, divided here after interpolation.
+        float2 screen = float2(pin.BasisX.w, pin.BasisY.w) / pin.BasisZ.w * float2(0.5, -0.5) + 0.5;
+        float scene = tex2Dlod(SceneDepthSampler, float4(screen, 0.0, 0.0)).r;
+        color.a *= saturate((scene - distance(pin.WorldPos, CameraPosition)) / SoftDistance);
     }
     color.rgb *= color.a;   // premultiplied
     if (Emissive > 0.0)
     {
         // Additive in the premultiplied blend (alpha 0 = nothing occluded), scaled into HDR so the
         // brightest parts bloom (cf. Unity Particles/Unlit Additive with HDR colour, Unreal emissive).
+        // With EmissiveOpacity it also covers the scene behind, so its own colour reads even over a
+        // bright background (cf. Unity's Premultiply particle blend mode, Unreal translucent emissive
+        // with opacity).
         color.rgb *= Emissive;
-        color.a = 0.0;
+        color.a *= EmissiveOpacity;
     }
 
     return color;
@@ -366,6 +438,7 @@ TECHNIQUE(ParticleEffect_CameraFacingAxisLocked, VSInstancedParticleCameraFacing
 TECHNIQUE(ParticleEffect_ViewAligned, VSInstancedParticleViewAligned, PSInstancedParticle);
 TECHNIQUE(ParticleEffect_ViewAlignedAxisLocked, VSInstancedParticleViewAlignedAxisLocked, PSInstancedParticle);
 TECHNIQUE(ParticleEffect_WorldAligned, VSInstancedParticleWorldAligned, PSInstancedParticle);
+TECHNIQUE(ParticleEffect_Ribbon, VSRibbon, PSInstancedParticle);
 
 // -----------------------------------------------------------------------------
 // Distortion (ParticleEmitter.Distortion): a separate pixel shader, i.e. a shader permutation, so

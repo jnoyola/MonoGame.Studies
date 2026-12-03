@@ -62,13 +62,13 @@ This study includes the following:
 
 ## Study 2: Visual Effects
 
-*In progress: stages 2.1 and 2.2 are built; the later stages are the plan.*
+*In progress: stages 2.1 to 2.3 are built; stage 2.4 is the plan.*
 
 | Stage | Branch | Diff to Previous |
 | ----- | ------ | ---------------- |
 | **Stage 2.1** | [study-2.1](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.1) | - |
 | **Stage 2.2** | [study-2.2](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.2) | [study-2.1>2.2](https://github.com/jnoyola/MonoGame.Studies/compare/study-2.1...study-2.2) |
-| **Stage 2.3** | study-2.3 | study-2.2>2.3 |
+| **Stage 2.3** | [study-2.3](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.3) | [study-2.2>2.3](https://github.com/jnoyola/MonoGame.Studies/compare/study-2.2...study-2.3) |
 | **Stage 2.4** | study-2.4 | study-2.3>2.4 |
 
 Each stage adds one layer of an effects engine, and its showcase holds only effects that need that layer,
@@ -116,10 +116,23 @@ This study includes the following:
 
 ### Stage 2.3: Geometry
 
-Effects with real geometry, touching the scene's. Mesh particles with collision and bounce, ribbons,
-decals and ground marks, and soft particles.
+<p align="center">
+<img src="./Docs/Images/study-2.3.png" width="600" />
+</p>
 
-Showcase: Earth Slam, Frost Nova, Magic Missile (ribbon trails), and the fireball's trail and scorch mark.
+Then the effects gain real geometry and start touching the scene. An earth slam cracks the ground and
+throws lit rocks that tumble and bounce, and a frost nova bursts into ice shards while hoarfrost spreads
+over the ground and melts back. The fireball now trails a ribbon of flame and leaves a scorch mark. Along
+the rows, a volley of magic missiles weaves to its targets on thin looping threads, and a chain lightning
+bolt leaps from target to target, re-striking in a new shape every few frames. Smoke and mist no longer cut
+hard lines where they meet the ground and the rocks: they fade softly into them.
+
+This study includes the following:
+1. Mesh particles: instanced, lit models drawn in the opaque pass, with ground collision, bounce and tumble
+2. Decals on the ground: a mask atlas with erosion to reveal and melt marks, and glowing decals
+3. Ribbons: strips of points in fixed ring buffers, smoothed with Catmull-Rom, for trails and for lightning laid whole
+4. Seeking projectiles steered live at a fixed step, launched in volleys, and chained bolts that hop and re-strike
+5. Soft particles that fade against the scene's depth, and seeded randomness per emitter so effects replay the same
 
 ### Stage 2.4: Performance
 

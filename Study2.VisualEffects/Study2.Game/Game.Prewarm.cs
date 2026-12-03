@@ -21,16 +21,23 @@ public partial class Game
     private void Prewarm()
     {
         var emitters = (ParticleEmitter[])_particleEmitters.Clone();
-        var rng = _rng;
         var simulationTime = _simulationTime;
-        _rng = new Random(0);
 
         for (short id = 0; id < _nextEmitterId; ++id)
         {
-            if (!_particleEmitters[id].IsActive)
+            ref var emitter = ref _particleEmitters[id];
+            if (!emitter.IsActive)
                 continue;
+            if (emitter.Ribbon is { } ribbon)
+            {
+                // A short strip, so the ribbon build and draw paths run too.
+                var strip = BeginStrip(id, ribbon);
+                for (int i = 0; i < PrewarmParticlesPerEmitter; ++i)
+                    LayRibbonPoint(strip, in emitter, id, emitter.Position + Vector3.Right * (i * ribbon.PointSpacing), 0f, ribbon.PointSpacing);
+                continue;
+            }
             for (int i = 0; i < PrewarmParticlesPerEmitter; ++i)
-                SpawnBillboardParticle(in _particleEmitters[id], id);
+                SpawnBillboardParticle(in emitter, id);
         }
         UpdateParticles(1f / 60f);
 
@@ -38,9 +45,20 @@ public partial class Game
         DrawScene();
 
         _activeParticleCount = 0;
+        for (int strip = 0; strip < _ribbonStripsReserved; ++strip)
+        {
+            _stripCount[strip] = 0;
+            _stripAttached[strip] = false;
+        }
+        for (short id = 0; id < _nextEmitterId; ++id)
+        {
+            _emitterActiveStrip[id] = -1;
+            _emitterNextStrip[id] = 0;
+        }
         DrawScene();
         Array.Copy(emitters, _particleEmitters, emitters.Length);
-        _rng = rng;
+        for (short id = 0; id < _nextEmitterId; ++id)
+            _emitterRandom[id] = EmitterRandom(id);   // as registered: prewarming draws nothing for real
         _simulationTime = simulationTime;
     }
 }

@@ -21,13 +21,14 @@ public sealed class LitModel(Model model, Effect effect)
         }
     }
 
-    public void Draw(Matrix world, in SceneLighting lighting, PointLightList lights, Vector3 cameraPosition, Matrix viewProjection)
+    public void Draw(Matrix world, in SceneLighting lighting, PointLightList lights, DecalList decals, Vector3 cameraPosition, Matrix viewProjection)
     {
         var device = effect.GraphicsDevice;
         device.BlendState = BlendState.Opaque;
         device.DepthStencilState = DepthStencilState.Default;
         lighting.Apply(effect);
         lights.Apply(effect);
+        decals.Apply(effect);
         effect.Parameters["ViewProj"].SetValue(viewProjection);
         effect.Parameters["CameraPosition"].SetValue(cameraPosition);
 

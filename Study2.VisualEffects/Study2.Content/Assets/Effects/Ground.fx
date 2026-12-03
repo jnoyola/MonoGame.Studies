@@ -1,11 +1,13 @@
 // Ground.fx
-// Flat, lit ground plane with distance fog: the scene light, plus the point lights cast by effects.
+// Flat, lit ground plane with distance fog: the scene light, plus the point lights and decals cast by effects.
 
 #include "Macros.fxh"
 #include "Lighting.fxh"
 
 LIGHTING_PARAMETERS
 #include "LightingFunctions.fxh"
+#include "Decals.fxh"
+#include "SceneDepth.fxh"
 
 float4x4 ViewProj;
 float3 CameraPosition;
@@ -30,12 +32,14 @@ VSOutput VSGround(VSInput vin)
     return vout;
 }
 
-float4 PSGround(VSOutput pin) : SV_Target0
+OpaqueOutput PSGround(VSOutput pin)
 {
     float3 n = float3(0.0, 1.0, 0.0);
-    float3 rgb = Albedo * (SceneLight(n, saturate(dot(n, KeyDirection))) + PointLighting(pin.WorldPos, n));
-    rgb = ApplyFog(rgb, distance(pin.WorldPos, CameraPosition));
-    return float4(rgb, 1.0);
+    float3 emission;
+    float3 albedo = ApplyDecals(Albedo, pin.WorldPos, n, emission);
+    float3 rgb = albedo * (SceneLight(n, saturate(dot(n, KeyDirection))) + PointLighting(pin.WorldPos, n)) + emission;
+    float d = distance(pin.WorldPos, CameraPosition);
+    return OpaqueResult(float4(ApplyFog(rgb, d), 1.0), d);
 }
 
 TECHNIQUE(Ground, VSGround, PSGround);

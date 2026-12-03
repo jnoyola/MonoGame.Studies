@@ -36,6 +36,19 @@ public enum ParticleOrientationMode : byte
     WorldAligned = 4,
 }
 
+/// <summary>How mesh particles are rotated (<see cref="ParticleEmitter.MeshOrientation"/>).</summary>
+public enum MeshOrientation : byte
+{
+    /// <summary>Spin by Rotation about a random per-particle axis (tumbling debris).</summary>
+    Tumble = 0,
+    /// <summary>
+    /// The mesh's local up (+Y) points along the particle's emission direction; Rotation rolls it
+    /// about that axis. Cf. Niagara Mesh Renderer Facing Mode "Velocity", Unity Renderer Render
+    /// Alignment "Velocity" for meshes.
+    /// </summary>
+    AlongDirection = 1,
+}
+
 /// <summary>Where lit sprites take their normals from (<see cref="ParticleEmitter.VolumeNormalShape"/>).</summary>
 public enum VolumeNormalShape : byte
 {
@@ -62,6 +75,7 @@ public struct ParticleEmitter
     {
         IsActive = true;
         EdgeHardness = 1.0f;
+        SoftDistance = DefaultSoftDistance;
         OrientationMode = ParticleOrientationMode.CameraFacingAxisLocked;
     }
 
@@ -115,6 +129,14 @@ public struct ParticleEmitter
     public Vector3 LastPosition;
     public bool HasLastPosition;
 
+    /// <summary>
+    /// Set by whatever drives the emitter when it (re)starts at <see cref="LastPosition"/> part-way
+    /// through a frame and has already moved on to <see cref="Position"/> (e.g. a projectile launched
+    /// mid-frame): a ribbon emitter ends its strip and begins the next exactly at
+    /// <see cref="LastPosition"/>. Cleared by the next update.
+    /// </summary>
+    public bool Restarted;
+
     /// <summary>Full cone angle (radians) around <see cref="Direction"/>.</summary>
     public required float Spread;
 
@@ -159,8 +181,9 @@ public struct ParticleEmitter
 
     /// <summary>
     /// Collide with the horizontal plane y = <see cref="GroundHeight"/>: a falling particle stops there
-    /// (sitting on it by about a third of its height) and loses <see cref="CollisionLifetimeLoss"/> of
-    /// its lifetime. Cf. Unity's Collision module (Planes, Dampen 1, Bounce 0), Niagara's Collision module.
+    /// (sitting on it by about a third of its height), or rebounds (<see cref="Bounce"/>), and on
+    /// stopping loses <see cref="CollisionLifetimeLoss"/> of its lifetime. Cf. Unity's Collision module
+    /// (Planes), Niagara's Collision module.
     /// </summary>
     public bool GroundCollision;
     public float GroundHeight;
@@ -170,6 +193,23 @@ public struct ParticleEmitter
     /// droplets). Cf. Unity's Collision module Lifetime Loss, Niagara's Collision "Kill Particle".
     /// </summary>
     public float CollisionLifetimeLoss;
+
+    /// <summary>
+    /// With <see cref="GroundCollision"/>: fraction of the vertical speed kept on each ground hit
+    /// (0 = stop dead, the default). A particle keeps bouncing while its rebound speed exceeds
+    /// <see cref="BounceRestSpeed"/>, then rests. Cf. Unity's Collision module Bounce, Niagara's
+    /// Collision Restitution.
+    /// </summary>
+    public float Bounce;
+
+    /// <summary>
+    /// With <see cref="Bounce"/>: fraction of the horizontal speed (and spin) lost on each hit.
+    /// Cf. Unity's Collision module Dampen, Niagara's Collision Friction.
+    /// </summary>
+    public float BounceDampen;
+
+    /// <summary>Rebound speed (u/s) below which a bouncing particle comes to rest instead.</summary>
+    public const float BounceRestSpeed = 1.2f;
 
     /// <summary>
     /// Continuous radial velocity per unit of distance from the emitter axis (<see cref="Position"/>
@@ -191,6 +231,12 @@ public struct ParticleEmitter
     public float TurbulenceFrequency;
     public float TurbulenceScrollSpeed;
 
+    /// <summary>
+    /// Sprites: rotation in the sprite's own plane, in radians (a 2D sprite rotation, cf. Unity's
+    /// Start Rotation, Niagara's Sprite Rotation); for <see cref="ParticleOrientationMode.WorldAligned"/>
+    /// sprites on the ground it turns them clockwise seen from above. Tumbling meshes spin by it about
+    /// their random axis; <see cref="MeshOrientation.AlongDirection"/> meshes roll by it.
+    /// </summary>
     public float Rotation;
     public float RotationRandomness;
     public float RotationSpeed;
@@ -267,6 +313,15 @@ public struct ParticleEmitter
     public float Emissive;
 
     /// <summary>
+    /// With <see cref="Emissive"/>: how much the light also covers what's behind it (0 = purely
+    /// additive; 1 = a premultiplied blend, opaque where the shape is solid). Additive light only
+    /// brightens, so over a bright background a saturated colour washes toward pastel; some opacity
+    /// keeps it. Cf. Unity's Premultiply particle blend mode, Unreal translucent materials with both
+    /// emissive and opacity.
+    /// </summary>
+    public float EmissiveOpacity;
+
+    /// <summary>
     /// Not 0: the particle is invisible and refracts the scene behind it instead (screen-space
     /// distortion; cf. Unreal refraction/distortion materials, Unity URP Particles "Distortion"). It
     /// draws only into the post-process distortion buffer. The sprite's shape field acts as a height:
@@ -289,6 +344,34 @@ public struct ParticleEmitter
     /// random frame, Niagara SubUV random index). 0 or 1 = a single mask.
     /// </summary>
     public int TextureVariants;
+
+    /// <summary>
+    /// Content path of a model whose mesh parts are drawn as this emitter's particles (one variant per
+    /// particle, picked by its seed) instead of sprites. Size.X scales the mesh's width and depth,
+    /// Size.Y its height. Opaque meshes draw with the scene's opaque geometry; with
+    /// <see cref="SingleLayer"/> or <see cref="Emissive"/> they draw with the translucent particles
+    /// (single-layer: front faces only, one fragment per pixel per emitter, using Color's alpha).
+    /// Lit meshes shade per facet with Color as the albedo; unlit ones take <see cref="HeatPalette"/>
+    /// bands by facet lighting. Cf. Niagara's Mesh Renderer, Unity's Mesh render mode.
+    /// </summary>
+    public string? MeshAsset;
+
+    /// <summary>
+    /// Draw this emitter's particles as ribbons through its points, in the order they were laid down,
+    /// instead of as sprites; see <see cref="RibbonSettings"/>. Size.X is the ribbon's width.
+    /// </summary>
+    public RibbonSettings? Ribbon;
+
+    /// <summary>How mesh particles are rotated; see <see cref="Particles.MeshOrientation"/>.</summary>
+    public MeshOrientation MeshOrientation;
+
+    /// <summary>
+    /// Mesh particles: offset added to the (unit-diameter, centred) mesh before scaling and rotation,
+    /// so the particle position becomes another point of the mesh: (0, 0.5, 0) puts a tall mesh's base
+    /// on the particle, so it grows out of the ground as it scales. Cf. Niagara Mesh Renderer Pivot
+    /// Offset (mesh space), Unity Renderer module Pivot.
+    /// </summary>
+    public Vector3 MeshPivot;
 
     /// <summary>
     /// Lit sprites with a <see cref="TextureAsset"/>: strength of the normal bend derived from the mask's
@@ -328,11 +411,19 @@ public struct ParticleEmitter
     public float Reflectivity;
 
     /// <summary>
-    /// Fade sprites out over this distance above <see cref="GroundHeight"/> (0 = off): a soft edge where
-    /// they meet the ground instead of a hard cut. The flat-ground case of depth-fade soft particles
-    /// (Unity Soft Particles, Unreal DepthFade); general geometry needs the depth buffer.
+    /// Soft particles: sprites fade out over this distance in front of the opaque scene behind them (the
+    /// ground, logs, rocks), so they meet it in a soft line instead of a hard cut. 0 = off, for sprites
+    /// meant to lie on a surface (world-aligned ground rings and marks), which would otherwise fade
+    /// into it entirely. Cf. Unity's Soft Particles (fade distances), Unreal's DepthFade (Fade Distance).
     /// </summary>
-    public float GroundFadeDistance;
+    public float SoftDistance;
+
+    /// <summary>
+    /// <see cref="SoftDistance"/> for a new emitter. Engines default to about 1 m (Unity Far Fade 1, Unreal
+    /// DepthFade 100 cm, Godot Proximity Fade 1.0) for artists to tune down; here 0.8 faded the base of
+    /// fires out of their logs and 0.2 barely showed, so 0.4.
+    /// </summary>
+    public const float DefaultSoftDistance = 0.4f;
 
     /// <summary>
     /// Lit sprites: take normals from one shared volume around the emitter position instead of each

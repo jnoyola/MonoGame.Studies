@@ -3,7 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Study2.Game.Rendering;
 
-/// <summary>A large lit quad at y = 0, shaded by <see cref="SceneLighting"/> and the effects' point lights.</summary>
+/// <summary>A large lit quad at y = 0, shaded by <see cref="SceneLighting"/> and the effects' point lights and decals.</summary>
 public sealed class GroundPlane(float halfSize) : IDisposable
 {
     private Effect? _effect;
@@ -25,12 +25,13 @@ public sealed class GroundPlane(float halfSize) : IDisposable
         });
     }
 
-    public void Draw(GraphicsDevice device, in SceneLighting lighting, PointLightList lights, Vector3 cameraPosition, Matrix viewProjection)
+    public void Draw(GraphicsDevice device, in SceneLighting lighting, PointLightList lights, DecalList decals, Vector3 cameraPosition, Matrix viewProjection)
     {
         if (_effect is null || _vertices is null)
             return;
         lighting.Apply(_effect);
         lights.Apply(_effect);
+        decals.Apply(_effect);
         _effect.Parameters["ViewProj"].SetValue(viewProjection);
         _effect.Parameters["CameraPosition"].SetValue(cameraPosition);
         _effect.Parameters["Albedo"].SetValue(Albedo);

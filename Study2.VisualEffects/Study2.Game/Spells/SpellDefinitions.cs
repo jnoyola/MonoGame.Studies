@@ -35,6 +35,34 @@ public static class SpellDefinitions
     };
 
     /// <summary>
+    /// The scorch a fireball leaves: soot burnt into the ground below the blast, glowing at first where
+    /// it burnt hottest, then cooling into the centre (the glow erodes inward faster than the soot) and
+    /// fading from its ragged edge in. Projected down from the blast point, which is above the ground.
+    /// Cf. scorch decals spawned by explosions, the case Niagara's decal renderer and Unity VFX Graph's
+    /// Output Decal are built for; the glow is decal emission (Godot Decal emission, Unreal decal emissive).
+    /// </summary>
+    private static DecalLayer Scorch(string mask, float size, float edgeHardness, Color soot, float maskDensity, float glow, float glowSoftness) => new()
+    {
+        Mask = mask,
+        Size = new Vector2(size, size),
+        Depth = 3f,                                           // reaches the ground from a blast up to ~1.5 u above it
+        Color = new ColorCurve(new Color(soot, (byte)225), new ColorCurve.Key(0.75f, new Color(soot, (byte)210)), new Color(soot, (byte)0)),
+        // Spreads out from the centre with the blast (~0.35 s; the mask is brightest at the centre, so the
+        // streaks and splatter arrive last), holds to ~2.1 s, then fades from its ragged edge in, gone as
+        // the next fireball lands (3 s cycle).
+        Erosion = new FloatCurve(1f, new FloatCurve.Key(0.125f, 0.03f), new FloatCurve.Key(0.75f, 0.08f), 1f),
+        EdgeHardness = edgeHardness,
+        MaskDensity = maskDensity,
+        EmissionColor = new Vector3(1.0f, 0.32f, 0.07f) * 3f,  // blooms: still hot
+        // Still glowing as the blast clears (~1 s), cooled to dark soot by ~1.5 s.
+        Emission = new FloatCurve(1f, new FloatCurve.Key(0.3f, 0.6f), new FloatCurve.Key(0.52f, 0f), 0f),
+        // The glowing part: the mask above 1 - glow, shrinking into the centre as it cools.
+        GlowSoftness = glowSoftness,
+        GlowErosion = new FloatCurve(1f - glow, new FloatCurve.Key(0.35f, 1f - 0.55f * glow), 0.95f),
+        Lifetime = 2.8f,
+    };
+
+    /// <summary>
     /// Big fireball: eased flight, large banded head, thin delicate smoke ribbon, and a spherical
     /// ("D&D") impact that blossoms outward, then rolls up into smoke.
     /// </summary>
@@ -50,6 +78,7 @@ public static class SpellDefinitions
             Flame = new FlameSettings { Scale = new Vector2(2.0f, 3.5f) },
             FlightLight = FireballFlightLight,
             ImpactLight = FireballImpactLight,
+            ImpactDecals = [Scorch("Masks/toon_scorch_mask", size: 5.2f, edgeHardness: 0.95f, soot: new Color(46, 30, 26), maskDensity: 0f, glow: 0.4f, glowSoftness: 0.3f)],   // toon: a flat, hard-edged starburst
             Trail =
             [
                 new TrailEmitter(TrailSmoke(), EmissionRate: 400f, OffsetBehindHead: 0.75f),
@@ -156,6 +185,7 @@ public static class SpellDefinitions
             Flame = null,                                      // the head is light, built from emissive particles
             FlightLight = FireballFlightLight,
             ImpactLight = FireballImpactLight,
+            ImpactDecals = [Scorch("Masks/scorch_mask", size: 5.4f, edgeHardness: 0.75f, soot: new Color(22, 17, 15), maskDensity: 0.6f, glow: 0.75f, glowSoftness: 0.25f)],   // burning matter: mottled char, soot streaks, splatter
             Trail =
             [
                 new TrailEmitter(SoftTrailSmoke(), EmissionRate: 400f, OffsetBehindHead: 1.2f),

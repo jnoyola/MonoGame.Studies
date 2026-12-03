@@ -59,6 +59,7 @@ public static class WaterDefinitions
                 EmissionRate = 0,
                 SortOrder = -1,
                 OrientationMode = ParticleOrientationMode.WorldAligned,
+                SoftDistance = 0f,                  // lies on the ground
             }, Count: 1, Cycles: 4, Interval: 0.22f),
 
             // Column body: streaks fired straight up every frame for 0.7 s, drawn as one flat tone
@@ -379,7 +380,7 @@ public static class WaterDefinitions
         e.NoiseStrength = 0.4f;
         e.NoiseScale = 3.0f;
         e.RotationRandomness = MathHelper.TwoPi;
-        e.GroundFadeDistance = 0.3f;
+        e.SoftDistance = 0.3f;
         return e;
     }
 
@@ -427,5 +428,6 @@ public static class WaterDefinitions
         EmissionRate = 0,
         SortOrder = -2,
         OrientationMode = ParticleOrientationMode.WorldAligned,
+        SoftDistance = 0f,                          // lies on the ground
     };
 }

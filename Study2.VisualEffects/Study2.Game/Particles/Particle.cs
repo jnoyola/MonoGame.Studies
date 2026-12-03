@@ -34,6 +34,15 @@ public struct Particle : IComparable<Particle>
     public Vector3 Orientation;
     /// <summary>Stopped on the ground (<see cref="ParticleEmitter.GroundCollision"/>): no longer integrated.</summary>
     public bool Resting;
+
+    /// <summary>
+    /// Has bounced (<see cref="ParticleEmitter.Bounce"/>): from then on the particle flies ballistically
+    /// with <see cref="BounceVelocity"/> plus world acceleration since <see cref="BounceAge"/>, instead
+    /// of its emitted direction, speed curve and inherited velocity.
+    /// </summary>
+    public bool Bounced;
+    public Vector3 BounceVelocity;
+    public float BounceAge;
     public float DistanceSquared;
 
     /// <summary>

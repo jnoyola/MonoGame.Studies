@@ -36,6 +36,10 @@ public sealed class PostProcessStack : IDisposable
     private Effect? _effect;
     private VertexBuffer? _quad;
     private RenderTarget2D? _scene;
+    // The opaque pass's distance from the camera (SceneDepth.fxh).
+    // TODO(2.4): check whether MonoGame can now sample the depth buffer, or copy it with a compute shader;
+    // if so, drop this extra target and its bandwidth (measure both).
+    private RenderTarget2D? _sceneDepth;
     private RenderTarget2D? _distortion;
     private readonly RenderTarget2D?[] _levels = new RenderTarget2D?[MaxLevels];
     private int _levelCount;
@@ -68,15 +72,45 @@ public sealed class PostProcessStack : IDisposable
         });
     }
 
-    /// <summary>Binds the HDR scene target (created or resized as needed); the caller clears and draws.</summary>
-    public void BeginScene(int width, int height)
+    /// <summary>Distance written by a scene depth cleared to nothing: beyond anything drawn.</summary>
+    public const float FarDepth = 1e6f;
+
+    /// <summary>
+    /// The opaque scene's distance from the camera per pixel (r, float), complete once the opaque pass
+    /// is done: what soft particles fade against. Valid after <see cref="BeginTranslucent"/>.
+    /// </summary>
+    public Texture2D SceneDepth => _sceneDepth ?? throw new InvalidOperationException("BeginScene first.");
+
+    /// <summary>
+    /// Creates or resizes the targets, clears the scene to <paramref name="background"/> (and its depth
+    /// and stencil) and the scene depth to far, and binds them for the opaque pass (<see cref="BeginOpaque"/>).
+    /// </summary>
+    public void BeginScene(int width, int height, Color background)
     {
         var device = _device ?? throw new InvalidOperationException("Initialize first.");
         if (_scene is null || _scene.Width != width || _scene.Height != height)
             CreateTargets(device, width, height);
         _distortionDrawn = false;
+        device.SetRenderTarget(_sceneDepth);
+        device.Clear(ClearOptions.Target, new Vector4(FarDepth), 1f, 0);
         device.SetRenderTarget(_scene);
+        device.Clear(ClearOptions.Target | ClearOptions.DepthBuffer | ClearOptions.Stencil, background, 1f, 0);
+        BeginOpaque();
     }
+
+    /// <summary>
+    /// Binds the scene and its scene depth together: opaque shaders write both (SceneDepth.fxh). The
+    /// depth buffer is the scene's, kept across rebinding.
+    /// </summary>
+    public void BeginOpaque() => _device!.SetRenderTargets(_bindingOpaque);
+
+    /// <summary>
+    /// Binds the scene alone, for anything that must not write scene depth: translucent effects (which
+    /// then read <see cref="SceneDepth"/>) and overlays drawn among the opaque geometry.
+    /// </summary>
+    public void BeginTranslucent() => _device!.SetRenderTarget(_scene);
+
+    private readonly RenderTargetBinding[] _bindingOpaque = new RenderTargetBinding[2];
 
     /// <summary>
     /// Ends scene drawing and binds the cleared distortion buffer (RG = UV offset, additive). Call
@@ -161,7 +195,11 @@ public sealed class PostProcessStack : IDisposable
     private void CreateTargets(GraphicsDevice device, int width, int height)
     {
         DisposeTargets();
-        _scene = new RenderTarget2D(device, width, height, false, SurfaceFormat.HdrBlendable, DepthFormat.Depth24Stencil8);
+        // PreserveContents: the opaque and translucent passes rebind these mid-frame.
+        _scene = new RenderTarget2D(device, width, height, false, SurfaceFormat.HdrBlendable, DepthFormat.Depth24Stencil8, 0, RenderTargetUsage.PreserveContents);
+        _sceneDepth = new RenderTarget2D(device, width, height, false, SurfaceFormat.Single, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+        _bindingOpaque[0] = new RenderTargetBinding(_scene);
+        _bindingOpaque[1] = new RenderTargetBinding(_sceneDepth);
         // Signed offsets need a float format; half-float is blendable for the additive accumulation.
         _distortion = new RenderTarget2D(device, width, height, false, SurfaceFormat.HdrBlendable, DepthFormat.None);
         _levelCount = 0;
@@ -182,6 +220,8 @@ public sealed class PostProcessStack : IDisposable
     {
         _scene?.Dispose();
         _scene = null;
+        _sceneDepth?.Dispose();
+        _sceneDepth = null;
         _distortion?.Dispose();
         _distortion = null;
         for (int i = 0; i < _levels.Length; ++i)

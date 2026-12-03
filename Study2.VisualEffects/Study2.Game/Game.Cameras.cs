@@ -24,9 +24,17 @@ public partial class Game
         Geyser,
         /// <summary>Arcane Blink, framed head-on so the departure and arrival read left to right.</summary>
         Blink,
+        /// <summary>Earth Slam, framed whole from the front and a little above, so the crack reads.</summary>
+        EarthSlam,
+        /// <summary>Frost Nova, framed whole from the same high angle.</summary>
+        FrostNova,
+        /// <summary>Magic Missile from behind and beside the caster, framing the whole flight.</summary>
+        MagicMissile,
+        /// <summary>Chain Lightning from the same angle, framing the whole chain.</summary>
+        ChainLightning,
     }
 
-    private const int CameraModeCount = 9;
+    private const int CameraModeCount = 13;
 
     private CameraMode _cameraMode = CameraMode.Overview;
 
@@ -65,6 +73,22 @@ public partial class Game
                 target = BlinkPosition + new Vector3(1f, 1.1f, 0f);   // between the departure (+2 u) and the arrival
                 _cameraPosition = target + Vector3.Normalize(new Vector3(0f, 0.15f, -1f)) * 5.5f;
                 break;
+            case CameraMode.EarthSlam:
+                target = EarthSlamPosition + new Vector3(0f, 1.0f, 0f);
+                _cameraPosition = target + Vector3.Normalize(new Vector3(0f, 7f, -8f)) * 11f;
+                break;
+            case CameraMode.FrostNova:
+                target = FrostNovaPosition + new Vector3(0f, 0.8f, 0f);
+                _cameraPosition = target + Vector3.Normalize(new Vector3(0f, 7f, -8f)) * 11f;
+                break;
+            case CameraMode.MagicMissile:
+                MissileCamera(MagicMissileStart, MagicMissileTarget, out target);
+                break;
+            case CameraMode.ChainLightning:
+                // Centred on the whole chain, caster and targets.
+                target = (ChainLightningStart + ChainLightningTargets[0] + ChainLightningTargets[1] + ChainLightningTargets[2]) / 4f + new Vector3(0f, 0.8f, 0f);
+                _cameraPosition = target + Vector3.Normalize(new Vector3(0.6f, 0.45f, -1f)) * 15f;
+                break;
             default:
                 _cameraPosition = OverviewPosition;
                 target = OverviewTarget;
@@ -90,6 +114,13 @@ public partial class Game
         var lane = Vector3.Normalize(end - start);
         target = end - lane * 1.0f + Vector3.Up * 2.0f;
         _cameraPosition = target + LaneSide(lane) * 10f + Vector3.Up * 0.5f;
+    }
+
+    /// <summary>Behind and beside the caster, framing the whole flight.</summary>
+    private void MissileCamera(Vector3 start, Vector3 end, out Vector3 target)
+    {
+        target = 0.5f * (start + end) + new Vector3(0f, 0.8f, 0f);
+        _cameraPosition = target + Vector3.Normalize(new Vector3(0.6f, 0.45f, -1f)) * 14f;
     }
 
     private void CampfireCamera(Vector3 campfire, out Vector3 target)
