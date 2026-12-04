@@ -37,6 +37,7 @@ cbuffer Parameters : register(b0)
     float2 Specular;   // lit only: x = strength (0 = off), y = Blinn-Phong exponent
     float2 Transmission; // lit only: light scattered through thin matter: x = from the key (forward), y = ambient (0 = off)
     float Reflectivity; // lit only: Fresnel reflection of the sky (FogColor) for liquids (0 = off)
+    float2 SceneTexel; // 1 / the scene depth target's size: pixel position to its UV (soft particles)
     float SoftDistance; // > 0: fade out over this distance in front of the opaque scene (soft particles)
     float Distortion; // *_Distortion techniques: world units the scene shifts along the field's slope
     float Ribbon;     // > 0: drawing ribbons (ParticleEffect_Ribbon): UV.x runs along the band, UV.y = -1..1 across it
@@ -69,12 +70,10 @@ struct VSOutput
     float EdgeHardness : TEXCOORD1;
     float4 Erosion : TEXCOORD2;
     float Heat : TEXCOORD3;
-    // xyz: world-space billboard axes after rotation (lit shading); Z toward the camera. w: this vertex's
-    // clip-space x, y and w, for soft particles' screen position (every interpolator is in use, and a
-    // matrix in this pixel stage broke its other parameters on DesktopGL).
-    float4 BasisX : TEXCOORD4;
-    float4 BasisY : TEXCOORD5;
-    float4 BasisZ : TEXCOORD6;
+    // World-space billboard axes after rotation (lit shading); Z toward the camera.
+    float3 BasisX : TEXCOORD4;
+    float3 BasisY : TEXCOORD5;
+    float3 BasisZ : TEXCOORD6;
     float3 WorldPos : TEXCOORD7;
     float4 ScreenBasis : TEXCOORD8; // resolve-UV change per world unit along BasisX (xy) and BasisY (zw); distortion only
 };
@@ -113,9 +112,9 @@ VSOutput ComputeVSOutput(VSVertexInput vin, VSInstanceInput inst, float3 basisX,
     float3 axisY = basisY * c - basisX * s;
     float3 z = normalize(cross(basisX, basisY));
     float3 axisZ = dot(z, CameraPosition - inst.Position) < 0.0 ? -z : z;
-    vout.BasisX = float4(axisX, vout.PositionPS.x);
-    vout.BasisY = float4(axisY, vout.PositionPS.y);
-    vout.BasisZ = float4(axisZ, vout.PositionPS.w);
+    vout.BasisX = axisX;
+    vout.BasisY = axisY;
+    vout.BasisZ = axisZ;
     vout.WorldPos = worldPos;
     // The rotated sprite axes projected to the screen (per vertex, over a short step so it stays
     // linear), for distortion offsets: the pixel stage then needs no matrix.
@@ -214,10 +213,10 @@ VSOutput VSRibbon(VSRibbonInput vin)
     vout.EdgeHardness = vin.EdgeHardness;
     vout.Erosion = vin.Erosion;
     vout.Heat = vin.Heat;
-    vout.BasisX = float4(vin.Tangent, vout.PositionPS.x);
-    vout.BasisY = float4(vin.Side, vout.PositionPS.y);
+    vout.BasisX = vin.Tangent;
+    vout.BasisY = vin.Side;
     float3 z = cross(vin.Tangent, vin.Side);
-    vout.BasisZ = float4(dot(z, CameraPosition - vin.Position) < 0.0 ? -z : z, vout.PositionPS.w);
+    vout.BasisZ = dot(z, CameraPosition - vin.Position) < 0.0 ? -z : z;
     vout.WorldPos = vin.Position;
     vout.ScreenBasis = float4(0.0, 0.0, 0.0, 0.0);
     return vout;
@@ -286,7 +285,8 @@ float ShapeField(float2 uv, float4 erosion)
     return field;
 }
 
-float4 PSInstancedParticle(VSOutput pin) : SV_Target0
+// pixel: this pixel's position on the target (VPOS; SV_Position in later shader models).
+float4 PSInstancedParticle(VSOutput pin, float2 pixel : VPOS) : SV_Target0
 {
     // --- Shape field: 1 at the centre, 0 at the rim, optionally broken up by noise ---
     float field = ShapeField(pin.UV, pin.Erosion);
@@ -339,9 +339,9 @@ float4 PSInstancedParticle(VSOutput pin) : SV_Target0
             float ex = e / max(TextureVariants, 1.0);
             float hx = SAMPLE_TEXTURE(ShapeTexture, t + float2(ex, 0)).r - SAMPLE_TEXTURE(ShapeTexture, t - float2(ex, 0)).r;
             float hy = SAMPLE_TEXTURE(ShapeTexture, t - float2(0, e)).r - SAMPLE_TEXTURE(ShapeTexture, t + float2(0, e)).r;
-            bump -= (pin.BasisX.xyz * hx + pin.BasisY.xyz * hy) * MaskBump;
+            bump -= (pin.BasisX * hx + pin.BasisY * hy) * MaskBump;
         }
-        float3 sprite = pin.BasisX.xyz * uv.x + pin.BasisY.xyz * uv.y + pin.BasisZ.xyz * sqrt(saturate(1.0 - dot(uv, uv)));
+        float3 sprite = pin.BasisX * uv.x + pin.BasisY * uv.y + pin.BasisZ * sqrt(saturate(1.0 - dot(uv, uv)));
         if (VolumeNormal.w > 0.0)
         {
             // Normals from one shared volume instead of each sprite's own hemisphere, so many particles
@@ -412,9 +412,10 @@ float4 PSInstancedParticle(VSOutput pin) : SV_Target0
     {
         // Soft particles: fade by the gap between this pixel and the opaque surface behind it, so a
         // sprite meets the ground, a log or a rock in a soft line instead of a hard cut (Unity Soft
-        // Particles, Unreal DepthFade; Lorach, "Soft Particles", NVIDIA 2007). The screen position is
-        // the clip position carried in the basis' w components, divided here after interpolation.
-        float2 screen = float2(pin.BasisX.w, pin.BasisY.w) / pin.BasisZ.w * float2(0.5, -0.5) + 0.5;
+        // Particles, Unreal DepthFade; Lorach, "Soft Particles", NVIDIA 2007). The scene depth is
+        // read at this pixel's own position (Unreal's SvPosition, Godot's FRAGCOORD), at its texel centre
+        // (floor + 0.5 holds whether the platform reports the pixel's corner or its centre).
+        float2 screen = (floor(pixel) + 0.5) * SceneTexel;
         float scene = tex2Dlod(SceneDepthSampler, float4(screen, 0.0, 0.0)).r;
         color.a *= saturate((scene - distance(pin.WorldPos, CameraPosition)) / SoftDistance);
     }

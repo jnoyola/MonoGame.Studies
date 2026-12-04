@@ -693,6 +693,7 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
         _particleEffect.Parameters["CameraForward"].SetValue(_cameraView.Forward);
         _particleEffect.Parameters["ViewProj"].SetValue(_cameraView * _cameraProjection);
         _particleEffect.Parameters["SceneDepth"]?.SetValue(_post.SceneDepth);
+        _particleEffect.Parameters["SceneTexel"]?.SetValue(new Vector2(1f / _post.SceneDepth.Width, 1f / _post.SceneDepth.Height));
         Lighting.Apply(_particleEffect);
         _lights.Apply(_particleEffect);
 

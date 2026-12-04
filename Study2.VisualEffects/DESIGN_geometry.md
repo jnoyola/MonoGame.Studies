@@ -328,10 +328,16 @@ alternative.
   renderers did where the depth buffer couldn't be read, as in CryEngine 2 (Martin Mittring, "Finding
   Next Gen: CryEngine 2", SIGGRAPH 2007). It also matches how deferred renderers carry depth in their
   G-buffer.
-- **Difference:** The particle pixel shader gets its screen position from the clip-space position,
-  passed in the spare fourth components of the billboard axes, not from a matrix. A matrix used in that
-  pixel shader broke its other parameters under DesktopGL, and every interpolator was already in use.
-  Direct3D needs feature level 9.3 or higher for the second target. Distortion sprites and the
+- **Reading it back:** Each particle pixel reads the distance at its own position on the target
+  (`VPOS`, `SV_Position` in later shader models). No matrix or interpolator is needed, and this is how
+  Unreal (`PixelPosition`) and Godot (`FRAGCOORD`) find a pixel's screen position. The pixel position is
+  rounded down and centred on its texel, which holds whether a platform reports a pixel's corner or its
+  centre. Projecting the world position again in the pixel shader was rejected. MonoGame's effect
+  compiler trims a matrix to the registers the shader uses. A partly used matrix then breaks the pixel
+  shader's other parameters on DesktopGL. Passing the projection as separate vectors avoids that, but it
+  adds a projection and a divide to every particle pixel, and it measured slower. Carrying the clip
+  position through interpolators costs the same as `VPOS` but uses up spare interpolator slots.
+- **Difference:** Direct3D needs feature level 9.3 or higher for the second target. Distortion sprites and the
   campfire's flame shader don't fade yet.
 
 ## Randomness per emitter
@@ -372,3 +378,6 @@ alternative.
 - [Unreal Engine: Depth material expressions (DepthFade)](https://dev.epicgames.com/documentation/en-us/unreal-engine/depth-expressions-in-unreal-engine)
 - [Godot: BaseMaterial3D (Proximity Fade)](https://docs.godotengine.org/en/stable/classes/class_basematerial3d.html)
 - [Finding Next Gen: CryEngine 2 (Mittring, SIGGRAPH 2007)](https://advances.realtimerendering.com/s2007/index.html)
+- [HLSL semantics (VPOS, SV_Position)](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-semantics)
+- [Unreal Engine: Coordinates material expressions (PixelPosition)](https://dev.epicgames.com/documentation/en-us/unreal-engine/coordinates-material-expressions-in-unreal-engine)
+- [Godot: Spatial shaders (FRAGCOORD)](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/spatial_shader.html)
