@@ -44,6 +44,14 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
     /// <summary>Emitter slots, allocated up front (registration happens at load, never per frame).</summary>
     private const int MaxEmitters = 256;
     private readonly short[] _emitterDrawOrder = new short[MaxEmitters];
+    // Effect instances: the emitters an effect registers together (BeginInstance), each placed back to
+    // front by its particles' bounds. Instance 0 is the campfire's.
+    private readonly int[] _emitterInstance = new int[MaxEmitters];
+    private int _instanceCount = 1;
+    private int _currentInstance;
+    private readonly Vector3[] _instanceMin = new Vector3[MaxEmitters];
+    private readonly Vector3[] _instanceMax = new Vector3[MaxEmitters];
+    private readonly float[] _instanceDistance = new float[MaxEmitters];
     private int _activeParticleCount;
     /// <summary>Live particles, for the HUD.</summary>
     public int ParticleCount => _activeParticleCount;
@@ -138,6 +146,7 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
             OrientationMode = ParticleOrientationMode.CameraFacing,
         };
         // Spell effects are data (Spells/SpellDefinitions.cs); each instance registers its emitters here.
+        BeginInstance();
         _fireball = new ProjectileEffect(SpellDefinitions.Fireball(), this, _quad);
         _launchTimer = _launchInterval - FirstLaunchDelay;
 
@@ -440,15 +449,16 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
 
         Array.Sort(_particles, 0, _activeParticleCount);
 
-        // Emitter draw order by SortOrder (stable insertion sort; nearly sorted, so ~O(n), no allocations).
+        // Emitter draw order: effects back to front, and within an effect by SortOrder (see DrawsBefore).
+        // Insertion sort over the registered emitters (a few dozen), no allocations.
+        UpdateInstanceDistances();
         for (short i = 0; i < _emitterDrawOrder.Length; ++i)
             _emitterDrawOrder[i] = i;
-        for (int i = 1; i < _emitterDrawOrder.Length; ++i)
+        for (int i = 1; i < _nextEmitterId; ++i)
         {
             var current = _emitterDrawOrder[i];
-            var key = _particleEmitters[current].SortOrder;
             int j = i - 1;
-            while (j >= 0 && _particleEmitters[_emitterDrawOrder[j]].SortOrder > key)
+            while (j >= 0 && DrawsBefore(current, _emitterDrawOrder[j]))
             {
                 _emitterDrawOrder[j + 1] = _emitterDrawOrder[j];
                 --j;
@@ -549,6 +559,55 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
         };
     }
 
+    /// <summary>
+    /// Each effect instance's squared distance from the camera: to the centre of its particles' bounds
+    /// (0 if it has none).
+    /// </summary>
+    private void UpdateInstanceDistances()
+    {
+        for (int i = 0; i < _instanceCount; ++i)
+        {
+            _instanceMin[i] = new Vector3(float.MaxValue);
+            _instanceMax[i] = new Vector3(float.MinValue);
+        }
+        for (int i = 0; i < _activeParticleCount; ++i)
+        {
+            ref readonly var particle = ref _particles[i];
+            var instance = _emitterInstance[particle.EmitterId];
+            _instanceMin[instance] = Vector3.Min(_instanceMin[instance], particle.Position);
+            _instanceMax[instance] = Vector3.Max(_instanceMax[instance], particle.Position);
+        }
+        for (int i = 0; i < _instanceCount; ++i)
+        {
+            _instanceDistance[i] = _instanceMin[i].X <= _instanceMax[i].X
+                ? Vector3.DistanceSquared((_instanceMin[i] + _instanceMax[i]) * 0.5f, _cameraPosition)
+                : 0f;
+        }
+    }
+
+    /// <summary>
+    /// Whether emitter <paramref name="a"/> draws before <paramref name="b"/>: translucency blends in the
+    /// order it draws, so effect instances go back to front (by the centre of their particles' bounds),
+    /// and an effect's emitters in their SortOrder, then registration. Cf. Unity's transparent renderers
+    /// sorted by distance, Unreal's translucent primitives by their bounds, and Niagara's Sort Order Hint
+    /// within a system.
+    /// </summary>
+    private bool DrawsBefore(short a, short b)
+    {
+        var distanceA = _instanceDistance[_emitterInstance[a]];
+        var distanceB = _instanceDistance[_emitterInstance[b]];
+        if (distanceA != distanceB)
+            return distanceA > distanceB;
+        var orderA = _particleEmitters[a].SortOrder;
+        var orderB = _particleEmitters[b].SortOrder;
+        if (orderA != orderB)
+            return orderA < orderB;
+        return a < b;
+    }
+
+    /// <summary>Starts a new effect instance: the emitters registered from now on draw together, in its place.</summary>
+    private void BeginInstance() => _currentInstance = _instanceCount++;
+
     // ---------------------------------------------------------------- IParticleHost
 
     public short AddEmitter(in ParticleEmitter emitter)
@@ -557,6 +616,7 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
             throw new InvalidOperationException($"Out of emitter slots ({MaxEmitters}); raise {nameof(MaxEmitters)}.");
         var id = _nextEmitterId++;
         _particleEmitters[id] = emitter;
+        _emitterInstance[id] = _currentInstance;
         return id;
     }
 
