@@ -75,14 +75,15 @@ public static class CampfireDefinitions
             Speed = new FloatCurve(1.2f, 0.8f),
             SpeedRandomness = 0.3f,
             Drag = 1f,
-            // Buoyancy that outweighs the turbulence (whose velocity reaches ~strength / drag), so the plume
-            // always rises and the noise only makes it waver; weaker, the noise field could hold it down
-            // depending on where the fire stands. The breeze (-X, as on the toon campfire) builds with age, so
-            // the plume rises straight off the flames, then bends over and drifts downwind.
-            WorldAcceleration = new Vector3(-0.6f, 0.4f, 0f),
-            TurbulenceStrength = 2f,
-            TurbulenceFrequency = 0.4f,
-            TurbulenceScrollSpeed = 0.5f,
+            // The breeze (-X, as on the toon campfire) builds with age, so the plume rises straight off the
+            // flames, then bends gently and drifts downwind; buoyancy keeps it rising. The breeze alone sets
+            // the direction: the turbulence is fine (cells well under the plume's width) and scrolls past
+            // quickly, so it averages out into a waver along the plume rather than a steady push whose
+            // direction would depend on where the fire stands.
+            WorldAcceleration = new Vector3(-0.5f, 0.4f, 0f),
+            TurbulenceStrength = 2.5f,
+            TurbulenceFrequency = 1.6f,
+            TurbulenceScrollSpeed = 1.5f,
             Size = new Vector2Curve(
                 new Vector2(0.7f, 0.7f),
                 new Vector2Curve.Key(0.3f, new Vector2(1.6f, 1.6f)),
