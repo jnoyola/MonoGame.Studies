@@ -60,6 +60,72 @@ This study includes the following:
 2. Pruning animation channels that are not animated
 3. Parallelism via multithreaded ECS
 
+## Study 2: Visual Effects
+
+*In progress: stages 2.1 and 2.2 are built; the later stages are the plan.*
+
+| Stage | Branch | Diff to Previous |
+| ----- | ------ | ---------------- |
+| **Stage 2.1** | [study-2.1](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.1) | - |
+| **Stage 2.2** | [study-2.2](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.2) | [study-2.1>2.2](https://github.com/jnoyola/MonoGame.Studies/compare/study-2.1...study-2.2) |
+| **Stage 2.3** | study-2.3 | study-2.2>2.3 |
+| **Stage 2.4** | study-2.4 | study-2.3>2.4 |
+
+Each stage adds one layer of an effects engine, and its showcase holds only effects that need that layer,
+one per technique. The full effect library (every effect and variant built along the way) lives in a
+separate repo for use in a real game.
+
+### Stage 2.1: Particles and Shaders
+
+<p align="center">
+<img src="./Docs/Images/study-2.1.png" width="600" />
+</p>
+
+We start with the two building blocks of real-time effects: particle systems and effect shaders. A fireball
+flies in and bursts next to a campfire, both in a toon style. The fireball's head and the campfire's flame are
+each a single billboard animated entirely by a shader, while everything around them (the smoke trail, sparks,
+the explosion and embers) is particles. All the shading is drawn on: puffs erode into wisps, and fire is
+coloured in stepped heat bands rather than lit.
+
+This study includes the following:
+1. A CPU particle system with data-driven emitters: curves over lifetime, cone emission, drag, inherited velocity, and turbulence
+2. Instanced sprite rendering in camera-facing and axis-locked modes, sorted for transparency
+3. Toon shading in the particle shader: noise erosion, stepped heat bands, and single-layer smoke via the stencil buffer
+4. Projectiles and impacts as data: a flight path with trail emitters that spawn smoothly at any speed, and layered bursts on impact
+5. An animated flame shader driven by a packed RGB mask, used for both the fireball's head and the campfire
+
+### Stage 2.2: Lighting
+
+<p align="center">
+<img src="./Docs/Images/study-2.2.png" width="600" />
+</p>
+
+Next the scene gets a light, and the effects are lit by it. The effects stand in two staggered rows. In
+front, the fireball and campfire are rebuilt as burning matter, whose puffs glow by temperature in HDR and
+bloom, then cool into their own lit smoke; the toon originals from 2.1 stand behind them for comparison, and
+both fires cast flickering light on the ground and the logs. Further along, an arcane blink pinches space in around the caster, then
+snaps it back as a refracting shockwave, and behind it a water geyser erupts as glossy lit water with white
+froth. The one-shot effects peak on the same beat.
+
+This study includes the following:
+1. Scene lighting shared by every surface: a key light, sky and ground ambient, and fog, with the ground lit to match the background exactly
+2. Point lights cast by effects, with intensity and flicker over their life, on the ground, models and lit particles
+3. Lit particles: normals from mask gradients and shared volumes, mask variants, and liquid shading (glints, translucency, Fresnel)
+4. HDR rendering with threshold bloom, emissive particles, and incandescent particles that burn and cool into smoke
+5. Screen-space distortion, and timed burst layers for effects that play out over time
+
+### Stage 2.3: Geometry
+
+Effects with real geometry, touching the scene's. Mesh particles with collision and bounce, ribbons,
+decals and ground marks, and soft particles.
+
+Showcase: Earth Slam, Frost Nova, Magic Missile (ribbon trails), and the fireball's trail and scorch mark.
+
+### Stage 2.4: Performance
+
+A stress testbed at scale, then measured optimizations: per-emitter bucketing, batched draws, sorting,
+parallel simulation, and overdraw.
+
 ## Future Studies
 
-Control Schemes, UI, Special Effects
+Control Schemes, UI
