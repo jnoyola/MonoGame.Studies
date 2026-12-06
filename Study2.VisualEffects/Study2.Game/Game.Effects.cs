@@ -173,29 +173,90 @@ public partial class Game
             _slots[i].Show(i < _showcaseSlotCount ? crowd == 0 : i - _showcaseSlotCount < crowd, _soloEffect);
         _targetMarkers.Count = crowd == 0 ? _targetMarkers.Capacity : 0;   // the crowd's strikes hit open ground
         if (crowd > 0)
-            FrameCrowd(crowd);
+            FrameCrowd();
         Window.Title = $"Study 2: {EffectCount} effects, " + (_soloEffect == ShowcaseEffect.All ? "all kinds" : $"{_soloEffect} alone")
-            + (Deferred ? ", deferred lighting" : ", forward lighting") + $", draw order {DrawOrder}";
+            + (Deferred ? ", deferred lighting" : ", forward lighting");
     }
 
     /// <summary>
-    /// Frames the shown part of the crowd from Study 1's angle (about 25 degrees down, from the front),
-    /// far enough back that the patch fills the screen's width.
+    /// Frames the whole crowd grid, the same view at every crowd size (smaller crowds fill its centre), so
+    /// sizes compare like for like. From the front, about 37 degrees down (steeper than Study 1's 25, so
+    /// the wide patch fills more of the screen's height): the closest view that fits the patch's corner
+    /// cells, with room for the effects above them, inside the screen, centred. Under perspective
+    /// the near corners spread widest, so the fit projects the patch's bounding box through the real
+    /// camera rather than sizing by the patch's width (a zoom-to-fit, as editors frame a selection:
+    /// Unity's Frame Selected, Unreal's Focus).
     /// </summary>
-    private void FrameCrowd(int count)
+    private void FrameCrowd()
     {
         var min = new Vector3(float.MaxValue);
         var max = new Vector3(float.MinValue);
-        for (int i = 0; i < count; ++i)
+        for (int i = 0; i < CrowdCapacity; ++i)
         {
             var ground = _slots[_showcaseSlotCount + i].Ground;
             min = Vector3.Min(min, ground);
             max = Vector3.Max(max, ground);
         }
-        var size = max - min + new Vector3(CrowdSpacing);
-        _crowdCameraTarget = (min + max) * 0.5f + new Vector3(0f, 1.5f, 0f);
-        var distance = 0.8f * MathF.Max(size.X, size.Z * 1.6f);
-        _crowdCameraPosition = _crowdCameraTarget + Vector3.Normalize(new Vector3(0f, 19f, -40f)) * distance;
+        // Each place's cell, and the height its effects mostly stay under.
+        var half = new Vector3(CrowdSpacing * 0.5f, 0f, CrowdSpacing * 0.5f);
+        min -= half;
+        max += half;
+        Span<Vector3> corners = stackalloc Vector3[8];
+        for (int c = 0; c < 8; ++c)
+            corners[c] = new Vector3((c & 1) == 0 ? min.X : max.X, (c & 2) == 0 ? 0f : CrowdEffectHeight, (c & 4) == 0 ? min.Z : max.Z);
+
+        var direction = Vector3.Normalize(new Vector3(0f, 30f, -40f));   // about 37 degrees down
+        var target = (min + max) * 0.5f;
+        var distance = 0f;
+        // The closest distance that fits, then a pan along the screen's vertical to centre the box; the pan
+        // changes the fit slightly, so a few rounds.
+        for (int round = 0; round < 4; ++round)
+        {
+            float near = 1f, far = 2000f;
+            for (int step = 0; step < 32; ++step)
+            {
+                var mid = 0.5f * (near + far);
+                if (ScreenExtent(corners, target, direction, mid, out _, out _))
+                    far = mid;
+                else
+                    near = mid;
+            }
+            distance = far;
+            ScreenExtent(corners, target, direction, distance, out var yMin, out var yMax);
+            var view = Matrix.CreateLookAt(target + direction * distance, target, Vector3.Up);
+            target += Matrix.Invert(view).Up * (0.5f * (yMin + yMax) * distance * MathF.Tan(FieldOfView * 0.5f));
+        }
+        _crowdCameraTarget = target;
+        _crowdCameraPosition = target + direction * distance;
+    }
+
+    /// <summary>Height above the ground the crowd's framing leaves room for: most effects stay under it.</summary>
+    private const float CrowdEffectHeight = 4f;
+
+    /// <summary>Fraction of the screen's half-width and half-height the crowd's framing may use.</summary>
+    private const float CrowdScreenFill = 0.94f;
+
+    /// <summary>
+    /// Whether <paramref name="points"/> fit the screen, seen from <paramref name="distance"/> along
+    /// <paramref name="direction"/> from <paramref name="target"/>: within the fill across, and no taller
+    /// than it (a vertical pan centres them); with their vertical extent in normalized device coordinates.
+    /// </summary>
+    private bool ScreenExtent(ReadOnlySpan<Vector3> points, Vector3 target, Vector3 direction, float distance, out float yMin, out float yMax)
+    {
+        var viewProjection = Matrix.CreateLookAt(target + direction * distance, target, Vector3.Up) * _cameraProjection;
+        var x = 0f;
+        yMin = float.MaxValue;
+        yMax = float.MinValue;
+        foreach (var p in points)
+        {
+            var clip = Vector4.Transform(new Vector4(p, 1f), viewProjection);
+            if (clip.W <= NearPlane)
+                return false;
+            x = MathF.Max(x, MathF.Abs(clip.X / clip.W));
+            yMin = MathF.Min(yMin, clip.Y / clip.W);
+            yMax = MathF.Max(yMax, clip.Y / clip.W);
+        }
+        return x <= CrowdScreenFill && yMax - yMin <= 2f * CrowdScreenFill;
     }
 
     private static Vector3[] Offset(Vector3[] points, Vector3 offset)

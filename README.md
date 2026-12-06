@@ -62,14 +62,12 @@ This study includes the following:
 
 ## Study 2: Visual Effects
 
-*In progress: stages 2.1 to 2.3 are built; stage 2.4 is the plan.*
-
 | Stage | Branch | Diff to Previous |
 | ----- | ------ | ---------------- |
 | **Stage 2.1** | [study-2.1](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.1) | - |
 | **Stage 2.2** | [study-2.2](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.2) | [study-2.1>2.2](https://github.com/jnoyola/MonoGame.Studies/compare/study-2.1...study-2.2) |
 | **Stage 2.3** | [study-2.3](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.3) | [study-2.2>2.3](https://github.com/jnoyola/MonoGame.Studies/compare/study-2.2...study-2.3) |
-| **Stage 2.4** | study-2.4 | study-2.3>2.4 |
+| **Stage 2.4** | [study-2.4](https://github.com/jnoyola/MonoGame.Studies/tree/study-2.4) | [study-2.3>2.4](https://github.com/jnoyola/MonoGame.Studies/compare/study-2.3...study-2.4) |
 
 Each stage adds one layer of an effects engine, and its showcase holds only effects that need that layer,
 one per technique. The full effect library (every effect and variant built along the way) lives in a
@@ -136,8 +134,21 @@ This study includes the following:
 
 ### Stage 2.4: Performance
 
-A stress testbed at scale, then measured optimizations: per-emitter bucketing, batched draws, sorting,
-parallel simulation, and overdraw.
+<p align="center">
+<img src="./Docs/Images/study-2.4.png" width="600" />
+</p>
+
+Finally the showcase becomes a crowd: up to 1000 of its effects play at once, with about 70,000 particles,
+hundreds of point lights and decals, and thousands of translucent draws kept in back-to-front order. This
+stage measures where the frame goes and takes it apart piece by piece. Depending on hardware, these
+optimizations could cut the CPU time of a large crowd by more than half.
+
+This study includes the following:
+1. A testbed for performance, playing the showcase's effects in crowds of 100 to 1000, with HUD toggles to compare forward and deferred lighting
+2. Batched draws by emitter template, one vertex upload per frame, and ribbons joined into one draw
+3. Particle simulation and vertex building as parallel jobs on our own worker threads, and a radix sort of particles
+4. Clustered forward lights and decals, with a deferred path to compare, and per-frame data written by drawing instead of texture uploads
+5. Turbulence from a baked noise lattice instead of noise evaluated per particle
 
 ## Future Studies
 

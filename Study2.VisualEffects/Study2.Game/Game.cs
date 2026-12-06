@@ -58,9 +58,11 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
     private static readonly SceneLighting Lighting = SceneLighting.Default;
 
     // The reference grid, sized to what it frames as Study 1's is: a unit grid just larger than the
-    // showcase; and for the crowd, seen from much further away (where a unit grid is finer than a
-    // pixel), lines as far apart as the crowd's places, one line between each two.
-    private readonly Grid _showcaseGrid = new(64, 40) { WorldMatrix = Matrix.CreateTranslation(-8f, 0f, -3f) };
+    // showcase, framed symmetrically: across, centred under the overview camera; front to back, its
+    // near edge (z -12) as far below the front row on screen as its far edge (z 21) is above the back
+    // row. For the crowd, seen from much further away (where a unit grid is finer than a pixel), lines
+    // as far apart as the crowd's places, one line between each two.
+    private readonly Grid _showcaseGrid = new(64, 33) { WorldMatrix = Matrix.CreateTranslation(-16f, 0f, 4.5f) };
     private readonly Grid _crowdGrid = new(CrowdColumns + 2, CrowdRows + 2) { WorldMatrix = Matrix.CreateScale(CrowdSpacing) };
 
     private const float NearPlane = 0.1f;
@@ -239,8 +241,6 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
             NextCrowdSize();
         if (keyboardState.IsKeyDown(Keys.E) && !_prevKeyboardState.IsKeyDown(Keys.E))
             NextSoloEffect();
-        if (keyboardState.IsKeyDown(Keys.O) && !_prevKeyboardState.IsKeyDown(Keys.O))
-            NextDrawOrder();
         if (keyboardState.IsKeyDown(Keys.L) && !_prevKeyboardState.IsKeyDown(Keys.L))
         {
             Deferred = !Deferred;

@@ -27,7 +27,7 @@ if (keysField != null)
 AgentTools.Attach(game, args, new()
 {
     ShowHud = true,
-    Notes = "Controls:\nC - Change camera\nR - Crowd (showcase, 100, 250, 500, 1000 effects)\nE - Effects: all kinds, or one kind alone\nL - Lighting: forward or deferred\nO - Draw order: by instance (back to front) or by template (fewer draws, wrong order)\nEsc - Exit",
+    Notes = "Controls:\nC - Change camera\nR - Crowd (showcase, 100, 250, 500, 1000 effects)\nE - Effects: all kinds, or one kind alone\nL - Lighting: forward or deferred\nEsc - Exit",
     CustomMetrics =
     [
         ("particles", () => game.ParticleCount),
@@ -35,7 +35,6 @@ AgentTools.Attach(game, args, new()
         ("effects", () => game.EffectCount),
         ("kind alone (0 = all)", () => game.SoloEffect),
         ("deferred", () => game.Deferred ? 1 : 0),
-        ("draw order (0 template, 1 instance)", () => (int)game.DrawOrder),
         ("translucent draws", () => game.TranslucentRuns),
     ],
 });

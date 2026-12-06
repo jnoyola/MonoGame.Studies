@@ -8,9 +8,10 @@ alternative.
 
 ### A crowd of the showcase's effects
 - **What:** R adds a crowd to the scene: 100, 250, 500 or 1000 copies of the showcase's ten effects,
-  interleaved on a 40 by 25 grid 4 u apart, filled from the centre and framed from Study 1's angle. Each
-  copy fires on the shared cycle at its own phase (spread by the golden ratio), so the load is steady
-  rather than peaking on one frame. E plays one kind alone everywhere, to single out its cost. Travelling
+  interleaved on a 40 by 25 grid 4 u apart, filled from the centre. The camera fits the whole patch on
+  screen from about 37 degrees down (steeper than Study 1's 25, so the wide patch fills more of the
+  screen's height). Each copy fires on the shared cycle at its own phase (spread by the golden ratio), so
+  the load is steady rather than peaking on one frame. E plays one kind alone everywhere, to single out its cost. Travelling
   effects fly short paths within their own place.
 - **Why:** Optimizations are judged on real content under a heavy, repeatable load, not on a synthetic
   test. A crowd of the same effects is what a busy fight looks like, and soloing one kind shows where the
@@ -79,7 +80,6 @@ alternative.
   by the distance to the centre of its particles' bounds, gathered during the sort pass; its emitters draw
   in their sort order within it. Consecutive draws of one template in that order merge into one draw (a
   run), each with its particles back to front. Opaque meshes and distortion keep one draw per template.
-  O switches to the template-only order for comparison.
 - **Why:** Drawing by template alone, in a fixed order, let an effect behind another draw over it (a
   fireball's explosion over the nearer campfire smoke). Translucency only blends correctly back to front.
 - **Precedent:** Unity sorts transparent renderers by distance, batching only adjacent draws; Unreal sorts

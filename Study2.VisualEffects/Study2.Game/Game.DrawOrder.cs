@@ -3,29 +3,13 @@ using Study2.Game.Particles;
 
 namespace Study2.Game;
 
-/// <summary>How translucent particle draws are ordered between effects.</summary>
-public enum ParticleDrawOrder
-{
-    /// <summary>
-    /// By template only: each emitter template draws once for all its instances, in a fixed order. The
-    /// fewest draws, but an effect behind another can draw over it.
-    /// </summary>
-    ByTemplate,
-
-    /// <summary>
-    /// By instance, back to front, merging only neighbours in that order that share a template (cf.
-    /// Unity's transparent queue, sorted by distance and batched only between adjacent draws).
-    /// </summary>
-    ByInstance,
-}
-
 /// <summary>
 /// Draw order for translucent particles. Translucency blends in the order it draws, so effects must draw
 /// back to front: each effect instance (the emitters registered together as one effect) is placed by
 /// the distance to the centre of its particles' bounds, and its emitters draw in their
 /// <see cref="ParticleEmitter.SortOrder"/> within it, as Unity sorts transparent renderers and Unreal
 /// sorts translucent primitives, with Niagara's Sort Order Hint inside a system. The ordered draws are
-/// then merged into runs: consecutive draws of one template (see Game.Batches.cs) become one draw. Opaque
+/// then merged into runs, as Unity batches only adjacent transparent draws: consecutive draws of one template (see Game.Batches.cs) become one draw. Opaque
 /// meshes (depth-tested) and distortion (additive) don't depend on order and keep one run per template.
 /// No per-frame allocation.
 /// </summary>
@@ -34,9 +18,6 @@ public partial class Game
     private const int MaxRuns = MaxEmitters * 2;
 
     private enum RunPass : byte { Translucent, OpaqueMesh, Distortion }
-
-    /// <summary>How translucent particles are ordered between effects (O).</summary>
-    public ParticleDrawOrder DrawOrder { get; private set; } = ParticleDrawOrder.ByInstance;
 
     // Instances: the emitters registered together as one effect (one AsTemplate call), each instance's
     // emitters in draw order (SortOrder, then registration), as ranges of one array.
@@ -69,12 +50,6 @@ public partial class Game
 
     /// <summary>Translucent particle draws this frame (runs), for the HUD.</summary>
     public int TranslucentRuns { get; private set; }
-
-    private void NextDrawOrder()
-    {
-        DrawOrder = DrawOrder == ParticleDrawOrder.ByInstance ? ParticleDrawOrder.ByTemplate : ParticleDrawOrder.ByInstance;
-        ApplyEffectSettings();   // the window title names the order
-    }
 
     /// <summary>The instance a newly registered emitter belongs to: the effect being registered, or its own.</summary>
     private int AssignInstance(short id)
@@ -178,11 +153,11 @@ public partial class Game
                 : RunPass.Translucent;
         }
 
-        // One run per batch where order doesn't matter (and for every batch, ordering by template).
+        // One run per batch where order doesn't matter.
         for (int at = 0; at < _batchCount; ++at)
         {
             var batch = _batchDrawOrder[at];
-            if (_batchPass[batch] == RunPass.Translucent && DrawOrder != ParticleDrawOrder.ByTemplate)
+            if (_batchPass[batch] == RunPass.Translucent)
                 continue;
             var run = (short)_runCount;
             _runBatch[run] = batch;
@@ -200,14 +175,6 @@ public partial class Game
                 ++_runCount;
         }
         TranslucentRuns = 0;
-        if (DrawOrder == ParticleDrawOrder.ByTemplate)
-        {
-            for (int r = 0; r < _runCount; ++r)
-                if (_runPass[r] == RunPass.Translucent)
-                    ++TranslucentRuns;
-            _runEmitterStart[_runCount] = runEmitters;
-            return;
-        }
 
         // The instances with translucent draws, far to near by their bounds' centres.
         var instances = 0;
