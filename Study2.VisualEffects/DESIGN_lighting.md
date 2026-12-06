@@ -6,17 +6,20 @@ alternative.
 
 ## Scene lighting
 
-### Key light, hemispheric ambient and fog
-- **What:** `SceneLighting` is one directional key light, an ambient term that blends a sky colour and a
-  ground colour by how far a normal faces up, and distance fog toward the background colour. Every lit
-  surface (ground, models, particles) shades with the same functions (`LightingFunctions.fxh`).
+### Key light and hemispheric ambient
+- **What:** `SceneLighting` is one directional key light and an ambient term that blends a sky colour and
+  a ground colour by how far a normal faces up. Every lit surface (ground, models, particles) shades with
+  the same functions (`LightingFunctions.fxh`). Glossy surfaces (water, ice) reflect the background
+  colour as their sky.
 - **Why:** Effects only look like they belong in a scene when they're lit by the same light as it. One
   shared model keeps smoke, water and logs consistent with the ground under them.
 - **Precedent:** Unity's Environment Lighting **Gradient** mode (sky, equator and ground colours) and
-  Unreal's **Sky Light** for ambient; the single directional "sun" of both engines; distance fog to the
-  background in both engines' fog settings.
+  Unreal's **Sky Light** for ambient; the single directional "sun" of both engines.
 - **Difference:** No shadows and no image-based ambient. Engines use shadow maps and a sky probe or
-  cubemap; this scene has nothing to cast shadows on that would read.
+  cubemap; this scene has nothing to cast shadows on that would read. No distance fog: stage 2.2 had
+  it, fading the far ground into the background, but the scene is a lit stage like Study 1's, and fog
+  washed out the stage 2.4 crowd seen from far away. Without it the reference grid simply ends, as Study
+  1's does, sized to what it frames.
 
 ### Ground albedo solved from the background
 - **What:** The ground's albedo is computed (`SceneLighting.AlbedoFor`) so that, once lit, it is exactly
@@ -24,11 +27,11 @@ alternative.
 - **Why:** The floor meets the backdrop with no visible horizon seam, as the unlit scene of stage 2.1 did,
   while still catching point lights and shading the effects' light pools.
 - **Precedent:** None as a named feature: it is the inverse of the lighting equation for one known
-  normal. **Experimental.** The standard alternative is a real sky or backdrop that matches the fog colour.
+  normal. **Experimental.** The standard alternative is a real sky or backdrop behind the ground.
 
 ### Lit opaque geometry
 - **What:** The campfire logs draw with `LitModel.fx`: vertex colours as albedo, shaded by the scene light
-  and the effects' point lights, then fogged.
+  and the effects' point lights.
 - **Precedent:** Forward-lit opaque materials in every engine.
 
 ## HDR and bloom
@@ -62,7 +65,9 @@ alternative.
 - **Precedent:** Unity URP's forward per-object light limit (8 additional lights); the windowed
   inverse-square falloff from Karis, "Real Shading in Unreal Engine 4" (SIGGRAPH 2013).
 - **Difference:** Every lit pixel loops over the whole list. Engines with many lights use tiled or
-  clustered light culling; the standard upgrade if effect lights multiply.
+  clustered light culling; the standard upgrade if effect lights multiply. Stage 2.4 made that upgrade
+  (clustered forward shading, `DESIGN_performance.md`): up to 1024 lights, each pixel evaluating only
+  those near it.
 
 ## Lit particles
 

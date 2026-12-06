@@ -40,6 +40,11 @@ public sealed class PostProcessStack : IDisposable
     // TODO(2.4): check whether MonoGame can now sample the depth buffer, or copy it with a compute shader;
     // if so, drop this extra target and its bandwidth (measure both).
     private RenderTarget2D? _sceneDepth;
+    // The deferred path's G-buffer: albedo after decals (8-bit), and normals (half float: MonoGame's
+    // 10:10:10:2 format, which Unreal's GBufferA uses, isn't a float target on DesktopGL).
+    private RenderTarget2D? _gBufferAlbedo;
+    private RenderTarget2D? _gBufferNormal;
+    private readonly RenderTargetBinding[] _bindingGBuffer = new RenderTargetBinding[4];
     private RenderTarget2D? _distortion;
     private readonly RenderTarget2D?[] _levels = new RenderTarget2D?[MaxLevels];
     private int _levelCount;
@@ -85,12 +90,20 @@ public sealed class PostProcessStack : IDisposable
     /// Creates or resizes the targets, clears the scene to <paramref name="background"/> (and its depth
     /// and stencil) and the scene depth to far, and binds them for the opaque pass (<see cref="BeginOpaque"/>).
     /// </summary>
-    public void BeginScene(int width, int height, Color background)
+    public void BeginScene(int width, int height, Color background, bool deferred = false)
     {
         var device = _device ?? throw new InvalidOperationException("Initialize first.");
         if (_scene is null || _scene.Width != width || _scene.Height != height)
             CreateTargets(device, width, height);
         _distortionDrawn = false;
+        if (deferred)
+        {
+            // No albedo: pixels nothing opaque covers take no light in the lighting pass.
+            device.SetRenderTarget(_gBufferAlbedo);
+            device.Clear(ClearOptions.Target, Vector4.Zero, 1f, 0);
+            device.SetRenderTarget(_gBufferNormal);
+            device.Clear(ClearOptions.Target, Vector4.Zero, 1f, 0);
+        }
         device.SetRenderTarget(_sceneDepth);
         device.Clear(ClearOptions.Target, new Vector4(FarDepth), 1f, 0);
         device.SetRenderTarget(_scene);
@@ -111,6 +124,32 @@ public sealed class PostProcessStack : IDisposable
     public void BeginTranslucent() => _device!.SetRenderTarget(_scene);
 
     private readonly RenderTargetBinding[] _bindingOpaque = new RenderTargetBinding[2];
+
+    /// <summary>
+    /// Binds the deferred path's G-buffer: the scene (which takes the emission; its depth buffer is the
+    /// scene's), the scene distance, albedo and normals (SceneDepth.fxh, GBufferOutput).
+    /// </summary>
+    public void BeginGBuffer() => _device!.SetRenderTargets(_bindingGBuffer);
+
+    /// <summary>The deferred path's albedo, valid after the G-buffer pass.</summary>
+    public Texture2D GBufferAlbedo => _gBufferAlbedo ?? throw new InvalidOperationException("BeginScene first.");
+
+    /// <summary>The deferred path's normals (xyz * 0.5 + 0.5), valid after the G-buffer pass.</summary>
+    public Texture2D GBufferNormal => _gBufferNormal ?? throw new InvalidOperationException("BeginScene first.");
+
+    /// <summary>Draws a full-screen quad with <paramref name="effect"/> into whatever is bound, in the current blend state.</summary>
+    public void DrawFullScreen(Effect effect)
+    {
+        var device = _device!;
+        device.DepthStencilState = DepthStencilState.None;
+        device.RasterizerState = RasterizerState.CullNone;
+        device.SetVertexBuffer(_quad);
+        foreach (var pass in effect.CurrentTechnique.Passes)
+        {
+            pass.Apply();
+            device.DrawPrimitives(PrimitiveType.TriangleStrip, 0, 2);
+        }
+    }
 
     /// <summary>
     /// Ends scene drawing and binds the cleared distortion buffer (RG = UV offset, additive). Call
@@ -200,6 +239,12 @@ public sealed class PostProcessStack : IDisposable
         _sceneDepth = new RenderTarget2D(device, width, height, false, SurfaceFormat.Single, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
         _bindingOpaque[0] = new RenderTargetBinding(_scene);
         _bindingOpaque[1] = new RenderTargetBinding(_sceneDepth);
+        _gBufferAlbedo = new RenderTarget2D(device, width, height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+        _gBufferNormal = new RenderTarget2D(device, width, height, false, SurfaceFormat.HalfVector4, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+        _bindingGBuffer[0] = new RenderTargetBinding(_scene);
+        _bindingGBuffer[1] = new RenderTargetBinding(_sceneDepth);
+        _bindingGBuffer[2] = new RenderTargetBinding(_gBufferAlbedo);
+        _bindingGBuffer[3] = new RenderTargetBinding(_gBufferNormal);
         // Signed offsets need a float format; half-float is blendable for the additive accumulation.
         _distortion = new RenderTarget2D(device, width, height, false, SurfaceFormat.HdrBlendable, DepthFormat.None);
         _levelCount = 0;
@@ -222,6 +267,10 @@ public sealed class PostProcessStack : IDisposable
         _scene = null;
         _sceneDepth?.Dispose();
         _sceneDepth = null;
+        _gBufferAlbedo?.Dispose();
+        _gBufferAlbedo = null;
+        _gBufferNormal?.Dispose();
+        _gBufferNormal = null;
         _distortion?.Dispose();
         _distortion = null;
         for (int i = 0; i < _levels.Length; ++i)

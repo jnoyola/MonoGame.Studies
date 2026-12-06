@@ -1,6 +1,7 @@
 // LitModel.fx
-// Vertex-coloured opaque models lit like the ground: the scene light, the point lights cast by effects,
-// decals, and distance fog (see Study2.Game/Rendering/LitModel.cs). Replaces BasicEffect, which has no point lights.
+// Vertex-coloured opaque models lit like the ground: the scene light, the point lights cast by effects and
+// decals (see Study2.Game/Rendering/LitModel.cs). Replaces BasicEffect, which has no point lights. Forward
+// (LitModel), or into the G-buffer for the deferred path (LitModelGBuffer).
 
 #include "Macros.fxh"
 #include "Lighting.fxh"
@@ -40,14 +41,24 @@ VSOutput VSLitModel(VSInput vin)
     return vout;
 }
 
-OpaqueOutput PSLitModel(VSOutput pin)
+OpaqueOutput PSLitModel(VSOutput pin, float2 pixel : VPOS)
 {
     float3 n = normalize(pin.Normal);
-    float3 light = SceneLight(n, saturate(dot(n, KeyDirection))) + PointLighting(pin.WorldPos, n);
+    float3 light = SceneLight(n, saturate(dot(n, KeyDirection))) + PointLighting(pin.WorldPos, n, pixel);
     float3 emission;
-    float3 albedo = ApplyDecals(pin.Color.rgb, pin.WorldPos, n, emission);
+    float3 albedo = ApplyDecals(pin.Color.rgb, pin.WorldPos, n, pixel, emission);
     float d = distance(pin.WorldPos, CameraPosition);
-    return OpaqueResult(float4(ApplyFog(albedo * light + emission, d), 1.0), d);
+    return OpaqueResult(float4(albedo * light + emission, 1.0), d);
+}
+
+// Deferred: albedo after decals, the normal and the decals' glow; the lighting pass shades it.
+GBufferOutput PSLitModelGBuffer(VSOutput pin, float2 pixel : VPOS)
+{
+    float3 n = normalize(pin.Normal);
+    float3 emission;
+    float3 albedo = ApplyDecals(pin.Color.rgb, pin.WorldPos, n, pixel, emission);
+    return GBufferResult(albedo, n, emission, distance(pin.WorldPos, CameraPosition));
 }
 
 TECHNIQUE(LitModel, VSLitModel, PSLitModel);
+TECHNIQUE(LitModelGBuffer, VSLitModel, PSLitModelGBuffer);

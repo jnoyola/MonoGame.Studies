@@ -13,7 +13,8 @@ public struct ParticleVertex : IVertexType
         new VertexElement(36, VertexElementFormat.Color, VertexElementUsage.Color, 0),
         new VertexElement(40, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 4),
         new VertexElement(44, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 5),
-        new VertexElement(60, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 6)
+        new VertexElement(60, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 6),
+        new VertexElement(64, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 7)
     );
 
     /// <summary> The layout of this vertex data, compatible with the default MonoGame SkinnedEffect. </summary>
@@ -42,4 +43,7 @@ public struct ParticleVertex : IVertexType
 
     /// <summary> Heat-band scale; only used by emitters with heat bands. </summary>
     public float Heat;
+
+    /// <summary> The particle's emitter's position: the centre for lit volume normals (instances of one template share a draw). </summary>
+    public Vector3 VolumeCenter;
 }

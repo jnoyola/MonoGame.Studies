@@ -78,20 +78,27 @@ alternative.
   devil is in the details: idTech 666", SIGGRAPH 2016).
 - **Difference:** Every pixel tests every decal in the list; Godot and DOOM first bin decals into
   screen-space clusters so each pixel tests only those that touch it. Clustering is the standard next
-  step if the list grows. A deferred renderer applies decals as screen-space boxes into the G-buffer
+  step if the list grows; stage 2.4 took it (`DESIGN_performance.md`: up to 1024 decals, binned in the
+  lights' clusters). A deferred renderer applies decals as screen-space boxes into the G-buffer
   instead (Unreal's deferred decals, Unity URP's DBuffer and Screen Space decals). That is the renderer
   choice for a later stage, so the effect-facing API (`DecalLayer`, `DecalList.Add`) holds no
   renderer-specific state.
 
 ### Decal atlas with mips
 - **What:** All decal masks share one texture: a 4×4 grid of 256-pixel slots, each mask resampled into
-  its slot at load. Each slot has box-filtered mips. The shader picks the mip level from the world-space
-  size of the pixel it shades.
+  its slot at load. Each slot has box-filtered mips. The shader samples the atlas with explicit
+  gradients (`tex2Dgrad`): it takes the surface's screen-space derivatives once, before the decal loop,
+  and turns them into each decal's UV gradients. The box projection is linear, so these are exact.
 - **Why:** One texture means one sampler for any number of decal types in the per-pixel loop. Mips stop
-  the mark from shimmering in the distant overview. The level has to be computed by hand: hardware
-  derivatives jump at the box's edges and between slots, and would pick the wrong mip there.
-- **Precedent:** Godot 4's decal atlas, and DOOM (2016)'s decal atlas, both sampled with explicit
-  gradients or level in the forward pass for the same reason.
+  the mark from shimmering in the distant overview. Implicit derivatives can't be used inside the loop:
+  the four pixels of a 2×2 quad that crosses a cluster's depth-slice boundary walk different decal
+  lists, so at the same iteration they sample different decals, and the hardware picks a wrong mip for
+  that quad. This showed as a 2-pixel line through a decal along the slice boundary. An explicit
+  level (`tex2Dlod`) would also avoid it, but on DesktopGL MojoShader drops the level in pixel shaders
+  and samples with implicit derivatives, while `tex2Dgrad` comes through (`GL_ARB_shader_texture_lod`).
+- **Precedent:** DOOM (2016) samples its clustered decals from an atlas with gradients computed before
+  the loop (Sousa and Geffroy, SIGGRAPH 2016); Godot 4 samples its decal atlas with explicit gradients
+  too.
 
 ### Normal and depth fade
 - **What:** A decal fades on surfaces that turn away from straight up, and toward the top and bottom of
@@ -318,7 +325,7 @@ alternative.
 - **What:** The opaque pass (ground, logs, target posts, opaque mesh particles) draws into two targets
   at once: the colour, and a 32-bit float target holding each pixel's distance from the camera, cleared
   to far. The translucent pass binds only the colour target and reads the distance as a texture.
-  Distance from the camera is the value fog already computes. Along one pixel's ray, the difference
+  Distance from the camera is cheap to compute in every shader. Along one pixel's ray, the difference
   between two such distances is the gap between the surfaces.
 - **Why:** MonoGame can't bind its depth buffer as a texture, so the depth has to be written as a
   colour. Writing it alongside the colour costs no extra draws. A depth pre-pass would draw every

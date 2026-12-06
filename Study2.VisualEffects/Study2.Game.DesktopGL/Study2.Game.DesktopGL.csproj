@@ -13,7 +13,7 @@
 
   <ItemGroup>
     <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6.1" />
-    <PackageReference Include="Synthapixel.MonoGame.AgentTools" Version="0.2.3" />
+    <PackageReference Include="Synthapixel.MonoGame.AgentTools" Version="0.2.4" />
   </ItemGroup>
 
   <Target Name="BuildContent" BeforeTargets="BeforeCompile">

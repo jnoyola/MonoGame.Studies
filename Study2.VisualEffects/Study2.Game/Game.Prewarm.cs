@@ -43,6 +43,9 @@ public partial class Game
 
         UpdateCamera();
         DrawScene();
+        Deferred = true;   // and the deferred path's shaders and targets
+        DrawScene();
+        Deferred = false;
 
         _activeParticleCount = 0;
         for (int strip = 0; strip < _ribbonStripsReserved; ++strip)

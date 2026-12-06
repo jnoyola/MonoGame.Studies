@@ -2,7 +2,7 @@ using Microsoft.Xna.Framework;
 
 namespace Study2.Game.Particles;
 
-public struct Particle : IComparable<Particle>
+public struct Particle
 {
     public required readonly short EmitterId { get; init; }
 
@@ -44,14 +44,4 @@ public struct Particle : IComparable<Particle>
     public Vector3 BounceVelocity;
     public float BounceAge;
     public float DistanceSquared;
-
-    /// <summary>
-    /// Compares particles by <see cref="DistanceSquared"/> (required to be set
-    /// externally) for easy sorting by distance from the camera. This allows
-    /// particles to be rendered in order for clean transparency layering.
-    /// </summary>
-    public readonly int CompareTo(Particle other)
-    {
-        return other.DistanceSquared.CompareTo(DistanceSquared);
-    }
 }

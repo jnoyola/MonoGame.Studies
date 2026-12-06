@@ -4,11 +4,63 @@ using Study2.Game.Particles;
 namespace Study2.Game.Vfx;
 
 /// <summary>
-/// Authored continuous fires. The toon campfire (the mask-driven flame shader) is built in Game; this
-/// is its counterpart as burning matter (<see cref="PyroStyle"/>).
+/// Authored continuous fires: the toon campfire's particles (its flame is the mask-driven flame shader,
+/// built in Game) and its counterpart as burning matter (<see cref="PyroStyle"/>).
 /// </summary>
 public static class CampfireDefinitions
 {
+    /// <summary>
+    /// The toon campfire's particles around its flame-shader flame: a few bright embers and a slow, wide
+    /// column of thin smoke drifting downwind. Emitters are relative to <paramref name="ground"/>, the
+    /// centre of the logs at ground level.
+    /// </summary>
+    public static ParticleEmitter[] Toon(Vector3 ground) =>
+    [
+        // Embers.
+        new ParticleEmitter
+        {
+            Position = ground + new Vector3(0, 0.75f, 0),
+            Direction = Vector3.Up,
+            Spread = 0.7f,
+            Speed = new FloatCurve(3, 2),
+            SpeedRandomness = 1,
+            Size = new Vector2Curve(new Vector2(0.4f, 0.2f), new Vector2(0.1f, 0.05f)),
+            SizeRandomness = new Vector2(0.05f, 0.05f),
+            Color = new ColorCurve(new Color(255, 80, 60, 200)),
+            ColorRandomness = new Color(10, 5, 5, 0),
+            EdgeHardness = 0.75f,
+            Lifetime = 1f,
+            LifetimeRandomness = 0.25f,
+            EmissionRate = 2,
+            OrientationMode = ParticleOrientationMode.CameraFacingAxisLocked,
+        },
+        // Smoke.
+        new ParticleEmitter
+        {
+            Position = ground + new Vector3(0, 2.5f, 0),
+            Direction = Vector3.Up,
+            Spread = 0.5f,
+            Speed = 0.5f,
+            SpeedRandomness = 0.1f,
+            RotationSpeedRandomness = 1f,
+            WorldAcceleration = new Vector3(-0.2f, 0.05f, 0),
+            Size = new Vector2Curve(new Vector2(2, 0.25f), new Vector2(8, 6)),
+            SizeRandomness = new Vector2(0.5f, 0.25f),
+            Color = new ColorCurve(
+                new Color(35, 40, 40, 0),
+                new ColorCurve.Key(0.2f, new Color(35, 40, 40, 30)),
+                new ColorCurve.Key(0.5f, new Color(35, 40, 40, 60)),
+                new Color(35, 40, 40, 0)
+            ),
+            ColorRandomness = new Color(2, 2, 2, 0),
+            EdgeHardness = 0.4f,
+            Lifetime = 8,
+            LifetimeRandomness = 1,
+            EmissionRate = 1,
+            OrientationMode = ParticleOrientationMode.CameraFacing,
+        },
+    ];
+
     /// <summary>
     /// The incandescent fireball's burning puffs, held steady. Flames are born hot
     /// across the log bed, rise and stretch into tongues along their velocity, flicker in turbulence and

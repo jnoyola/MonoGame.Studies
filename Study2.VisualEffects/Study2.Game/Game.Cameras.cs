@@ -44,13 +44,20 @@ public partial class Game
     private void UpdateCamera()
     {
         Vector3 target;
+        if (CrowdShown)
+        {
+            // The crowd has one view, framing it whole (Game.Effects.cs).
+            _cameraPosition = _crowdCameraPosition;
+            _cameraView = Matrix.CreateLookAt(_cameraPosition, _crowdCameraTarget, Vector3.Up);
+            return;
+        }
         switch (_cameraMode)
         {
             case CameraMode.ToonFireball:
-                ChaseCamera(_toonFireball, ToonFireballStart, ToonFireballTarget, out target);
+                ChaseCamera(_showcaseToonFireball, ToonFireballStart, ToonFireballTarget, out target);
                 break;
             case CameraMode.PyroFireball:
-                ChaseCamera(_pyroFireball, PyroFireballStart, PyroFireballTarget, out target);
+                ChaseCamera(_showcasePyroFireball, PyroFireballStart, PyroFireballTarget, out target);
                 break;
             case CameraMode.ToonImpact:
                 ImpactCamera(ToonFireballStart, ToonFireballTarget, out target);

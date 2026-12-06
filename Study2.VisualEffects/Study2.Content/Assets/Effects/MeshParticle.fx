@@ -21,7 +21,7 @@ cbuffer Parameters : register(b0)
     float3 Pivot;           // mesh-space offset added before scale/rotation (cf. Niagara Pivot Offset)
     float2 Specular;        // lit only: x = strength (0 = off), y = Blinn-Phong exponent
     float2 Transmission;    // lit only: x = forward scattering of the key, y = uniform ambient term
-    float Reflectivity;     // lit only: Fresnel reflection of the sky (FogColor), 0 = off
+    float Reflectivity;     // lit only: Fresnel reflection of the sky (SkyColor), 0 = off
     float Emissive;         // > 0: additive light at this HDR intensity (blooms above 1)
     LIGHTING_PARAMETERS
 };
@@ -73,7 +73,7 @@ float4 Emit(float4 color)
     return color;
 }
 
-float4 ShadeMeshParticle(VSOutput pin)
+float4 ShadeMeshParticle(VSOutput pin, float2 pixel)
 {
     // Face normal from derivatives (constant across each triangle). Visible faces always face the
     // camera, so flip toward it: independent of winding and of the API's screen-space y direction.
@@ -82,13 +82,13 @@ float4 ShadeMeshParticle(VSOutput pin)
         n = -n;
     if (Lit > 0.0)
     {
-        float3 lit = pin.Color.rgb * (SceneLight(n, saturate(dot(n, KeyDirection))) + PointLighting(pin.WorldPos, n));
+        float3 lit = pin.Color.rgb * (SceneLight(n, saturate(dot(n, KeyDirection))) + PointLighting(pin.WorldPos, n, pixel));
         float3 toEye = normalize(CameraPosition - pin.WorldPos);
         if (Reflectivity > 0.0)
         {
             // Glassy solids (ice): facets mirror the sky toward grazing angles (Schlick Fresnel).
             float f = 0.04 + 0.96 * pow(1.0 - saturate(dot(n, toEye)), 5.0);
-            lit = lerp(lit, FogColor, saturate(Reflectivity * (0.25 + 3.0 * f)));
+            lit = lerp(lit, SkyColor, saturate(Reflectivity * (0.25 + 3.0 * f)));
         }
         if (Transmission.x + Transmission.y > 0.0)
         {
@@ -102,7 +102,6 @@ float4 ShadeMeshParticle(VSOutput pin)
             float3 h = normalize(KeyDirection + toEye);
             lit += KeyColor * Specular.x * pow(saturate(dot(n, h)), Specular.y);
         }
-        lit = ApplyFog(lit, distance(pin.WorldPos, CameraPosition));
         return Emit(float4(lit * pin.Color.a, pin.Color.a));
     }
     float ndl = dot(n, LightDirection);
@@ -119,9 +118,9 @@ float4 ShadeMeshParticle(VSOutput pin)
 
 // Opaque meshes draw in the opaque pass and write their distance for soft particles; translucent ones
 // draw with only the colour target bound, where the second output is ignored.
-OpaqueOutput PSMeshParticle(VSOutput pin)
+OpaqueOutput PSMeshParticle(VSOutput pin, float2 pixel : VPOS)
 {
-    return OpaqueResult(ShadeMeshParticle(pin), distance(pin.WorldPos, CameraPosition));
+    return OpaqueResult(ShadeMeshParticle(pin, pixel), distance(pin.WorldPos, CameraPosition));
 }
 
 TECHNIQUE(MeshParticle, VSMeshParticle, PSMeshParticle);

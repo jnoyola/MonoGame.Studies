@@ -5,7 +5,8 @@ namespace Study2.Game.Rendering;
 
 /// <summary>
 /// The scene's light, shared by every lit material: one directional key light plus hemispheric
-/// ambient (sky colour from above, bounce colour from below), and distance fog toward the background.
+/// ambient (sky colour from above, bounce colour from below), against a plain background. There is no
+/// distance fog: like Study 1, the scene is a lit stage, and the reference grid simply ends.
 /// Cf. Unity's directional light + Environment Lighting "Gradient" (sky/equator/ground), Unreal's
 /// directional light + sky light. Physical matter is lit by it; emissive effects (fire, magic) ignore it.
 /// </summary>
@@ -14,9 +15,7 @@ public readonly record struct SceneLighting(
     Vector3 KeyColor,
     Vector3 SkyAmbient,
     Vector3 GroundAmbient,
-    Color Background,       // clear colour and fog colour
-    float FogStart,
-    float FogEnd)
+    Color Background)       // clear colour, and the sky that glossy surfaces reflect
 {
     /// <summary>
     /// A warm key from the upper left, a cool sky fill and a warm bounce, so forms show a lit side and
@@ -27,9 +26,7 @@ public readonly record struct SceneLighting(
         KeyColor: new Vector3(0.66f, 0.58f, 0.48f),
         SkyAmbient: new Vector3(0.54f, 0.55f, 0.68f),
         GroundAmbient: new Vector3(0.50f, 0.44f, 0.42f),
-        Background: Color.SlateGray,
-        FogStart: 40f,
-        FogEnd: 120f);
+        Background: Color.SlateGray);
 
     /// <summary>Light reaching a surface with normal <paramref name="normal"/> (matches SceneLight in LightingFunctions.fxh).</summary>
     public Vector3 LightAt(Vector3 normal)
@@ -56,17 +53,6 @@ public readonly record struct SceneLighting(
         effect.Parameters["KeyColor"]?.SetValue(KeyColor);
         effect.Parameters["SkyAmbient"]?.SetValue(SkyAmbient);
         effect.Parameters["GroundAmbient"]?.SetValue(GroundAmbient);
-        effect.Parameters["FogColor"]?.SetValue(Background.ToVector3());
-        effect.Parameters["FogRange"]?.SetValue(new Vector2(FogStart, FogEnd));
-    }
-
-    /// <summary>The scene's distance fog on an unlit BasicEffect (reference lines such as the grid), so it
-    /// fades into the background at the same distance as the lit surfaces.</summary>
-    public void ApplyFog(BasicEffect effect)
-    {
-        effect.FogEnabled = true;
-        effect.FogColor = Background.ToVector3();
-        effect.FogStart = FogStart;
-        effect.FogEnd = FogEnd;
+        effect.Parameters["SkyColor"]?.SetValue(Background.ToVector3());
     }
 }

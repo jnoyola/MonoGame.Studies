@@ -442,7 +442,8 @@ public struct ParticleEmitter
 
     /// <summary>
     /// Draw order between emitters (lower first). Within an emitter, particles are sorted by the
-    /// emitter's own rules. Cf. Niagara's Sort Order Hint, Unity's renderer sorting order.
+    /// emitter's own rules. Read when the emitter registers. Cf. Niagara's Sort Order Hint, Unity's
+    /// renderer sorting order.
     /// </summary>
     public int SortOrder;
 }

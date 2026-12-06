@@ -12,7 +12,8 @@ namespace Study2.Game;
 /// </summary>
 public partial class Game
 {
-    private const int MaxMeshInstances = 16384;
+    private const int MaxMeshInstances = 16384;            // in one draw
+    private const int MeshInstanceBufferCapacity = 65536;  // in one frame's draws
     private const int MaxMeshVariants = 16;
     // Toon (unlit) mesh shading: the facet's angle to this direction picks a palette band.
     private static readonly Vector3 MeshLightDirection = Vector3.Normalize(new Vector3(-0.45f, 1f, -0.6f));
@@ -24,13 +25,17 @@ public partial class Game
     private readonly int[] _meshVariantStart = new int[MaxMeshVariants + 1];
     private readonly VertexBufferBinding[] _meshBindings = new VertexBufferBinding[2];
     private Effect? _meshParticleEffect;
-    private VertexBuffer? _meshInstanceBuffer;
+    private DynamicVertexBuffer? _meshInstanceBuffer;
+    private int _meshInstanceCursor;   // where this frame's next mesh draw writes its instances
+    private bool _meshFrameParametersSet;
+    private MeshEffectParameters? _meshParameters;
 
     /// <summary>Loads each mesh emitter's model once per asset (load time only; allocates).</summary>
     private void LoadMeshParticles()
     {
         _meshParticleEffect = Content.Load<Effect>("Effects/MeshParticle");
-        _meshInstanceBuffer = new VertexBuffer(GraphicsDevice, typeof(MeshParticleVertex), MaxMeshInstances, BufferUsage.WriteOnly);
+        _meshParameters = new MeshEffectParameters(_meshParticleEffect);
+        _meshInstanceBuffer = new DynamicVertexBuffer(GraphicsDevice, typeof(MeshParticleVertex), MeshInstanceBufferCapacity, BufferUsage.WriteOnly);
         var meshSets = new Dictionary<string, ParticleMeshSet>();
         for (int i = 0; i < _nextEmitterId; ++i)
         {
@@ -69,29 +74,33 @@ public partial class Game
         if (_activeParticleCount == 0)
             return;
         GraphicsDevice.BlendState = BlendState.Opaque;
-        for (short i = 0; i < _nextEmitterId; ++i)
+        for (int run = 0; run < _runCount; ++run)
         {
-            if (_particleEmitters[i].IsActive && IsOpaqueMesh(i))
-                DrawMeshParticles(i, in _particleEmitters[i], _emitterMeshes[i]!);
+            if (_runPass[run] != RunPass.OpaqueMesh)
+                continue;
+            var first = _batchFirstEmitter[_runBatch[run]];
+            DrawMeshParticles(run, in _particleEmitters[first], _emitterMeshes[first]!);
         }
     }
 
     /// <summary>
-    /// Instanced mesh particles: gathers the emitter's particles, groups them by mesh variant with a
-    /// counting sort (O(n), no allocation), uploads once and issues one draw per variant.
+    /// Instanced mesh particles: gathers a run's particles (its instances of one emitter template),
+    /// groups them by mesh variant with a counting sort (O(n), no allocation), uploads once and issues
+    /// one draw per variant. Each draw writes after the frame's earlier ones in one buffer, discarded at
+    /// the frame's first (D3D's NO_OVERWRITE streaming; GL orphaning, then sub-data updates), so no
+    /// upload waits for the GPU to finish a draw that reads the buffer.
     /// </summary>
-    private void DrawMeshParticles(short emitterIndex, in ParticleEmitter emitter, ParticleMeshSet meshSet)
+    private void DrawMeshParticles(int run, in ParticleEmitter emitter, ParticleMeshSet meshSet)
     {
         if (_meshParticleEffect is null || _meshInstanceBuffer is null)
             return;
         var variantCount = Math.Min(meshSet.Variants.Length, MaxMeshVariants);
         Span<int> counts = stackalloc int[MaxMeshVariants];
         int n = 0;
-        for (int i = 0; i < _activeParticleCount && n < MaxMeshInstances; ++i)
+        var end = _runBucketStart[run + 1];
+        for (int k = _runBucketStart[run]; k < end && n < MaxMeshInstances; ++k)
         {
-            ref var particle = ref _particles[i];
-            if (particle.EmitterId != emitterIndex)
-                continue;
+            ref var particle = ref _particles[_bucketedParticles[k]];
             // Per-particle tumble axis and variant come from the particle seed (deterministic, no extra state).
             var s = particle.Seed;
             Quaternion rotation;
@@ -137,24 +146,35 @@ public partial class Game
             cursor[v] = _meshVariantStart[v];
         for (int k = 0; k < n; ++k)
             _meshInstancesSorted[cursor[_meshInstanceVariant[k]]++] = _meshInstances[k];
-        _meshInstanceBuffer.SetData(_meshInstancesSorted, 0, n);
+        if (_meshInstanceCursor + n > MeshInstanceBufferCapacity)
+            _meshInstanceCursor = 0;   // full: start over (the discard gives the driver fresh memory)
+        var stride = MeshParticleVertex.VertexDeclaration.VertexStride;
+        _meshInstanceBuffer.SetData(_meshInstanceCursor * stride, _meshInstancesSorted, 0, n, stride,
+            _meshInstanceCursor == 0 ? SetDataOptions.Discard : SetDataOptions.NoOverwrite);
+        var instanceBase = _meshInstanceCursor;
+        _meshInstanceCursor += n;
 
         var effect = _meshParticleEffect;
-        effect.Parameters["ViewProj"].SetValue(_cameraView * _cameraProjection);
-        effect.Parameters["CameraPosition"].SetValue(_cameraPosition);
-        effect.Parameters["LightDirection"].SetValue(MeshLightDirection);
-        effect.Parameters["Lit"].SetValue(emitter.Lit ? 1f : 0f);
-        effect.Parameters["Pivot"].SetValue(emitter.MeshPivot);
-        effect.Parameters["Emissive"].SetValue(emitter.Emissive);
-        effect.Parameters["Specular"].SetValue(new Vector2(emitter.Specular, MathF.Pow(2f, 2f + 8f * emitter.Smoothness)));
-        effect.Parameters["Transmission"].SetValue(new Vector2(emitter.Transmission, emitter.TransmissionAmbient));
-        effect.Parameters["Reflectivity"].SetValue(emitter.Reflectivity);
-        Lighting.Apply(effect);
-        _lights.Apply(effect);
-        effect.Parameters["Palette0"].SetValue(emitter.HeatPalette.Outer.ToVector4());
-        effect.Parameters["Palette1"].SetValue(emitter.HeatPalette.Mid.ToVector4());
-        effect.Parameters["Palette2"].SetValue(emitter.HeatPalette.Inner.ToVector4());
-        effect.Parameters["Palette3"].SetValue(emitter.HeatPalette.Core.ToVector4());
+        if (!_meshFrameParametersSet)
+        {
+            // What every mesh draw this frame shares, set once.
+            _meshFrameParametersSet = true;
+            _meshParameters!.ViewProj.SetValue(_cameraView * _cameraProjection);
+            _meshParameters.CameraPosition.SetValue(_cameraPosition);
+            _meshParameters.LightDirection.SetValue(MeshLightDirection);
+            Lighting.Apply(effect);
+            _lights.Apply(effect);
+        }
+        _meshParameters!.Lit.SetValue(emitter.Lit ? 1f : 0f);
+        _meshParameters!.Pivot.SetValue(emitter.MeshPivot);
+        _meshParameters!.Emissive.SetValue(emitter.Emissive);
+        _meshParameters!.Specular.SetValue(new Vector2(emitter.Specular, MathF.Pow(2f, 2f + 8f * emitter.Smoothness)));
+        _meshParameters!.Transmission.SetValue(new Vector2(emitter.Transmission, emitter.TransmissionAmbient));
+        _meshParameters!.Reflectivity.SetValue(emitter.Reflectivity);
+        _meshParameters!.Palette0.SetValue(emitter.HeatPalette.Outer.ToVector4());
+        _meshParameters!.Palette1.SetValue(emitter.HeatPalette.Mid.ToVector4());
+        _meshParameters!.Palette2.SetValue(emitter.HeatPalette.Inner.ToVector4());
+        _meshParameters!.Palette3.SetValue(emitter.HeatPalette.Core.ToVector4());
 
         var previousDepth = GraphicsDevice.DepthStencilState;
         var previousRasterizer = GraphicsDevice.RasterizerState;
@@ -163,7 +183,7 @@ public partial class Game
             // Translucent: depth-tested against the scene but not written; front faces only and the
             // stencil keeps one fragment per pixel, so overlapping meshes merge into one translucent
             // layer instead of stacking (the same rule as single-layer sprites).
-            GraphicsDevice.DepthStencilState = GetSingleLayerStencil(emitterIndex);
+            GraphicsDevice.DepthStencilState = NextSingleLayerStencil();
             GraphicsDevice.RasterizerState = MeshFrontFaces;
         }
         else
@@ -178,7 +198,7 @@ public partial class Game
             if (count == 0)
                 continue;
             _meshBindings[0] = new VertexBufferBinding(meshSet.Vertices);
-            _meshBindings[1] = new VertexBufferBinding(_meshInstanceBuffer, _meshVariantStart[v], 1);
+            _meshBindings[1] = new VertexBufferBinding(_meshInstanceBuffer, instanceBase + _meshVariantStart[v], 1);
             GraphicsDevice.SetVertexBuffers(_meshBindings);
             var range = meshSet.Variants[v];
             foreach (var pass in effect.CurrentTechnique.Passes)
@@ -193,4 +213,22 @@ public partial class Game
 
     // Front faces of the exported meshes (FBX winding as read by the content pipeline).
     private static readonly RasterizerState MeshFrontFaces = RasterizerState.CullClockwise;
+
+    /// <summary>The mesh particle shader's per-draw parameters, looked up by name once (cf. Unity's Shader.PropertyToID).</summary>
+    private sealed class MeshEffectParameters(Effect effect)
+    {
+        public readonly EffectParameter ViewProj = effect.Parameters["ViewProj"];
+        public readonly EffectParameter CameraPosition = effect.Parameters["CameraPosition"];
+        public readonly EffectParameter LightDirection = effect.Parameters["LightDirection"];
+        public readonly EffectParameter Lit = effect.Parameters["Lit"];
+        public readonly EffectParameter Pivot = effect.Parameters["Pivot"];
+        public readonly EffectParameter Emissive = effect.Parameters["Emissive"];
+        public readonly EffectParameter Specular = effect.Parameters["Specular"];
+        public readonly EffectParameter Transmission = effect.Parameters["Transmission"];
+        public readonly EffectParameter Reflectivity = effect.Parameters["Reflectivity"];
+        public readonly EffectParameter Palette0 = effect.Parameters["Palette0"];
+        public readonly EffectParameter Palette1 = effect.Parameters["Palette1"];
+        public readonly EffectParameter Palette2 = effect.Parameters["Palette2"];
+        public readonly EffectParameter Palette3 = effect.Parameters["Palette3"];
+    }
 }

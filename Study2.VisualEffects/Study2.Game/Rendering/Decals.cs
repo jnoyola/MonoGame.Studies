@@ -25,36 +25,47 @@ public readonly record struct Decal(
     Vector3 Emission = default, float GlowErosion = 1f, float GlowSoftness = 0.1f, float MaskDensity = 0f);
 
 /// <summary>
-/// This frame's decals, shaded forward: every surface shader that receives decals (ground, lit models)
-/// evaluates all of them per pixel, up to <see cref="Capacity"/>, like <see cref="PointLightList"/>.
-/// Cf. Godot 4's Decal node and id's clustered forward decals (Doom 2016); without the clustering, the
-/// cost is every decal at every receiving pixel, so the capacity stays small. Effects add their decals
-/// each frame. No per-frame allocation.
+/// This frame's decals, shaded forward through clusters (<see cref="ClusterBins"/>, the same grid as the
+/// lights): each decal is listed in every cluster its box's bounding sphere touches, and every surface
+/// shader that receives decals (ground, lit models) evaluates only its own cluster's, in the order they
+/// were added. Cf. Godot 4's Decal node and id's clustered forward decals (Sousa and Geffroy, Doom 2016).
+/// The decal data goes to the shaders as a float texture written by drawing into a render target
+/// (<see cref="GpuDataWriter"/>). Effects add their decals each frame. No per-frame allocation.
 /// </summary>
-public sealed class DecalList
+public sealed class DecalList : IDisposable
 {
-    /// <summary>Matches MAX_DECALS in Decals.fxh.</summary>
-    public const int Capacity = 16;
+    /// <summary>Decals a frame can hold.</summary>
+    public const int Capacity = 1024;
 
-    private readonly Vector4[] _center = new Vector4[Capacity];
-    private readonly Vector4[] _axes = new Vector4[Capacity];
-    private readonly Vector4[] _rect = new Vector4[Capacity];
-    private readonly Vector4[] _color = new Vector4[Capacity];
-    private readonly Vector4[] _shape = new Vector4[Capacity];
-    private readonly Vector4[] _emission = new Vector4[Capacity];
+    /// <summary>Matches MAX_CLUSTER_DECALS in Decals.fxh: decals a pixel evaluates at most.</summary>
+    public const int MaxDecalsPerCluster = 32;
+
+    // Each decal's data, one row per value (DataRows rows): see Decals.fxh.
+    private const int DataRows = 6;
+    private readonly Vector4[] _data = new Vector4[Capacity * DataRows];
+    private readonly Vector4[] _spheres = new Vector4[Capacity];
+    private readonly ClusterBins _bins = new(MaxDecalsPerCluster, Capacity, "DecalClusterTexture", "DecalIndexTexture");
+    private readonly GpuDataWriter _writer = new(Capacity * DataRows + ClusterBins.MaxQuads);
+    private RenderTarget2D? _dataTarget;
     private DecalAtlas? _atlas;
+    private GraphicsDevice? _device;
 
     public int Count { get; private set; }
 
     /// <summary>Decals dropped this frame because the list was full (first come, first kept).</summary>
     public int Dropped { get; private set; }
 
-    public void Initialize(DecalAtlas atlas) => _atlas = atlas;
+    public void Initialize(DecalAtlas atlas, GraphicsDevice device, Effect dataWrite)
+    {
+        _atlas = atlas;
+        _device = device;
+        _writer.Initialize(device, dataWrite);
+        _bins.Initialize(device);
+        _dataTarget = ClusterBins.DataTarget(device, Capacity, DataRows, SurfaceFormat.Vector4);
+    }
 
     public void Clear()
     {
-        Array.Clear(_color);   // opacity 0 and no emission mark a slot unused
-        Array.Clear(_emission);
         Count = 0;
         Dropped = 0;
     }
@@ -70,28 +81,58 @@ public sealed class DecalList
         }
         var i = Count++;
         var (sin, cos) = MathF.SinCos(decal.Yaw);
-        _center[i] = new Vector4(decal.Position, 2f / MathF.Max(decal.Depth, 1e-3f));
-        // The shader takes world offsets into the decal's frame: the inverse (transpose) of CreateRotationY(Yaw).
-        _axes[i] = new Vector4(cos, -sin, 2f / MathF.Max(decal.Size.X, 1e-3f), 2f / MathF.Max(decal.Size.Y, 1e-3f));
-        _rect[i] = _atlas.Rect(decal.Mask);
-        _color[i] = decal.Color;
-        _shape[i] = new Vector4(decal.Erosion, decal.EdgeHardness, MathF.Max(decal.GlowSoftness, 1e-3f), decal.MaskDensity);
-        _emission[i] = new Vector4(decal.Emission, decal.GlowErosion);
+        // Row 0: centre, 1 / half depth. Row 1: the shader takes world offsets into the decal's frame, the
+        // inverse (transpose) of CreateRotationY(Yaw), then 1 / half width and length. Row 2: atlas rect.
+        // Row 3: colour. Row 4: erosion, edge hardness, glow softness, mask density. Row 5: emission, glow erosion.
+        _data[i] = new Vector4(decal.Position, 2f / MathF.Max(decal.Depth, 1e-3f));
+        _data[Capacity + i] = new Vector4(cos, -sin, 2f / MathF.Max(decal.Size.X, 1e-3f), 2f / MathF.Max(decal.Size.Y, 1e-3f));
+        _data[Capacity * 2 + i] = _atlas.Rect(decal.Mask);
+        _data[Capacity * 3 + i] = decal.Color;
+        _data[Capacity * 4 + i] = new Vector4(decal.Erosion, decal.EdgeHardness, MathF.Max(decal.GlowSoftness, 1e-3f), decal.MaskDensity);
+        _data[Capacity * 5 + i] = new Vector4(decal.Emission, decal.GlowErosion);
+        // The box's bounding sphere, for binning.
+        _spheres[i] = new Vector4(decal.Position, 0.5f * new Vector3(decal.Size.X, decal.Depth, decal.Size.Y).Length());
     }
 
-    /// <summary>Sets the decal arrays and atlas on an effect that declares them (DECAL_PARAMETERS).</summary>
+    /// <summary>
+    /// Bins the decals into the clusters of the view and writes them to the GPU; call once a frame, after
+    /// the decals are added and before drawing, and before binding the frame's render targets.
+    /// </summary>
+    public void Build(Matrix view, Matrix projection, int width, int height)
+    {
+        var device = _device ?? throw new InvalidOperationException("Initialize first.");
+        _bins.Bin(_spheres.AsSpan(0, Count), view, projection, width, height);
+        _writer.Begin();
+        for (int row = 0; row < DataRows; ++row)
+        {
+            for (int i = 0; i < Count; ++i)
+                _writer.Write(i, row, Capacity, DataRows, _data[row * Capacity + i]);
+        }
+        var dataEnd = _writer.QuadCount;
+        _bins.Write(_writer);
+        _writer.Upload();
+
+        using var state = new DataWriteState(device);
+        _writer.Draw(_dataTarget!, 0, dataEnd, clear: false);
+        _bins.Draw(_writer);
+    }
+
+    /// <summary>Sets the decal textures, atlas and cluster grid on an effect that declares them (Decals.fxh).</summary>
     public void Apply(Effect effect)
     {
         if (_atlas?.Texture is null)
             return;
-        effect.Parameters["DecalCenter"]?.SetValue(_center);
-        effect.Parameters["DecalAxes"]?.SetValue(_axes);
-        effect.Parameters["DecalRect"]?.SetValue(_rect);
-        effect.Parameters["DecalColor"]?.SetValue(_color);
-        effect.Parameters["DecalShape"]?.SetValue(_shape);
-        effect.Parameters["DecalEmission"]?.SetValue(_emission);
+        _bins.Apply(effect);
+        effect.Parameters["DecalDataTexture"]?.SetValue(_dataTarget);
+        effect.Parameters["DecalDataTexel"]?.SetValue(1f / Capacity);
         effect.Parameters["DecalAtlas"]?.SetValue(_atlas.Texture);
-        effect.Parameters["DecalAtlasMips"]?.SetValue((float)(_atlas.Texture.LevelCount - 1));
+    }
+
+    public void Dispose()
+    {
+        _writer.Dispose();
+        _bins.Dispose();
+        _dataTarget?.Dispose();
     }
 }
 
@@ -104,7 +145,6 @@ public sealed class DecalList
 /// </summary>
 public sealed class DecalAtlas : IDisposable
 {
-    /// <summary>Matches DECAL_SLOT_TEXELS in Decals.fxh.</summary>
     public const int SlotSize = 256;
     private const int SlotsPerRow = 4;
     private const int MaxSlots = SlotsPerRow * SlotsPerRow;

@@ -32,11 +32,11 @@ cbuffer Parameters : register(b0)
     float EmissiveOpacity; // emissive only: how much it also covers what's behind (0 = purely additive)
     float Lit;        // > 0: shaded by the scene light and point lights with a hemisphere normal (Color = albedo)
     float MaskBump;   // lit + shape texture: > 0 = bend the normal by the mask's gradient (height-to-normal)
-    float4 VolumeNormal; // lit only: xyz = volume centre, w = radius (0 = off): normals from a shared volume
+    float4 VolumeNormal; // lit only: xyz = volume centre (ribbons; sprites carry their own), w = radius (0 = off): normals from a shared volume
     float2 VolumeNormalParams; // x = blend toward the volume normal (0..1), y = shape (0 sphere, 1 vertical cylinder)
     float2 Specular;   // lit only: x = strength (0 = off), y = Blinn-Phong exponent
     float2 Transmission; // lit only: light scattered through thin matter: x = from the key (forward), y = ambient (0 = off)
-    float Reflectivity; // lit only: Fresnel reflection of the sky (FogColor) for liquids (0 = off)
+    float Reflectivity; // lit only: Fresnel reflection of the sky (SkyColor) for liquids (0 = off)
     float2 SceneTexel; // 1 / the scene depth target's size: pixel position to its UV (soft particles)
     float SoftDistance; // > 0: fade out over this distance in front of the opaque scene (soft particles)
     float Distortion; // *_Distortion techniques: world units the scene shifts along the field's slope
@@ -60,6 +60,7 @@ struct VSInstanceInput
     float EdgeHardness : TEXCOORD4;
     float4 Erosion : TEXCOORD5; // x threshold, y seed, z noise strength, w noise scale
     float Heat : TEXCOORD6;     // heat-band scale (0..~1.5); only used when HeatBands > 0
+    float3 VolumeCenter : TEXCOORD7; // lit volume normals: the centre of this particle's emitter (instances of one template share a draw)
 };
 
 struct VSOutput
@@ -67,9 +68,9 @@ struct VSOutput
     float4 PositionPS : SV_Position;
     float2 UV : TEXCOORD0;
     float4 Color : COLOR0;
-    float EdgeHardness : TEXCOORD1;
+    float2 HardnessHeat : TEXCOORD1; // x = edge hardness, y = heat-band scale
     float4 Erosion : TEXCOORD2;
-    float Heat : TEXCOORD3;
+    float3 VolumeOffset : TEXCOORD3; // from the volume centre (lit volume normals); affine in position, so it interpolates exactly
     // World-space billboard axes after rotation (lit shading); Z toward the camera.
     float3 BasisX : TEXCOORD4;
     float3 BasisY : TEXCOORD5;
@@ -104,9 +105,9 @@ VSOutput ComputeVSOutput(VSVertexInput vin, VSInstanceInput inst, float3 basisX,
     vout.PositionPS = mul(float4(worldPos, 1.0), ViewProj);
     vout.UV = vin.Position.xy * 2.0;
     vout.Color = inst.Color;
-    vout.EdgeHardness = inst.EdgeHardness;
+    vout.HardnessHeat = float2(inst.EdgeHardness, inst.Heat);
     vout.Erosion = inst.Erosion;
-    vout.Heat = inst.Heat;
+    vout.VolumeOffset = worldPos - inst.VolumeCenter;
     // The UV is unrotated, so the axes it maps onto are the rotated basis.
     float3 axisX = basisX * c + basisY * s;
     float3 axisY = basisY * c - basisX * s;
@@ -210,9 +211,9 @@ VSOutput VSRibbon(VSRibbonInput vin)
     vout.PositionPS = mul(float4(vin.Position, 1.0), ViewProj);
     vout.UV = vin.UV;
     vout.Color = vin.Color;
-    vout.EdgeHardness = vin.EdgeHardness;
+    vout.HardnessHeat = float2(vin.EdgeHardness, vin.Heat);
     vout.Erosion = vin.Erosion;
-    vout.Heat = vin.Heat;
+    vout.VolumeOffset = vin.Position - VolumeNormal.xyz;
     vout.BasisX = vin.Tangent;
     vout.BasisY = vin.Side;
     float3 z = cross(vin.Tangent, vin.Side);
@@ -294,7 +295,7 @@ float4 PSInstancedParticle(VSOutput pin, float2 pixel : VPOS) : SV_Target0
     // --- Alpha erosion: threshold rises with age; EdgeHardness sets edge width ---
     // With erosion = 0 and no noise this equals smoothstep(1, EdgeHardness, dist).
     float threshold = pin.Erosion.x;
-    float alpha = smoothstep(threshold, threshold + (1.0 - pin.EdgeHardness), field);
+    float alpha = smoothstep(threshold, threshold + (1.0 - pin.HardnessHeat.x), field);
 
     // --- Single-layer draws (AlphaClip > 0): binary coverage ---
     // The stencil lets exactly one particle write each pixel, so coverage must be all-or-nothing;
@@ -315,7 +316,7 @@ float4 PSInstancedParticle(VSOutput pin, float2 pixel : VPOS) : SV_Target0
         // scaled by the particle's heat, picks one of four palette colours. Puffs cool from the
         // inside out as Heat falls over their life.
         float inner = saturate((field - threshold) / max(1.0 - threshold, 0.001));
-        float band = inner * pin.Heat * 4.0;
+        float band = inner * pin.HardnessHeat.y * 4.0;
         float3 rgb = Palette0.rgb;
         if (band >= 1.0) rgb = Palette1.rgb;
         if (band >= 2.0) rgb = Palette2.rgb;
@@ -348,7 +349,7 @@ float4 PSInstancedParticle(VSOutput pin, float2 pixel : VPOS) : SV_Target0
             // shade as one mass (one lit side, one rim) rather than a pile of balls. Cf. Unreal
             // Cascade's Emitter Normals Mode (Spherical / Cylindrical), Unity's renderer Normal Direction.
             float3 toEye = normalize(CameraPosition - pin.WorldPos);
-            float3 d = pin.WorldPos - VolumeNormal.xyz;
+            float3 d = pin.VolumeOffset;
             if (VolumeNormalParams.y > 0.5)
             {
                 d.y = 0.0;
@@ -359,15 +360,15 @@ float4 PSInstancedParticle(VSOutput pin, float2 pixel : VPOS) : SV_Target0
         }
         float3 n = normalize(sprite + bump);
         float key = saturate((dot(n, KeyDirection) + 0.3) / 1.3);   // slight wrap: thin volumes
-        float3 lit = pin.Color.rgb * (SceneLight(n, key) + PointLighting(pin.WorldPos, n));
+        float3 lit = pin.Color.rgb * (SceneLight(n, key) + PointLighting(pin.WorldPos, n, pixel));
         float3 toEye = normalize(CameraPosition - pin.WorldPos);
         if (Reflectivity > 0.0)
         {
             // Liquids read by reflection, not diffuse shading: the body shows its transmitted colour
             // where it faces the viewer and mirrors the sky toward its rims (Schlick Fresnel, as in
-            // engine water shading). The visible sky is the fog/background colour.
+            // engine water shading). The visible sky is the background colour.
             float f = 0.04 + 0.96 * pow(1.0 - saturate(dot(n, toEye)), 5.0);
-            lit = lerp(lit, FogColor, saturate(Reflectivity * (0.25 + 0.75 * f * 4.0)));
+            lit = lerp(lit, SkyColor, saturate(Reflectivity * (0.25 + 0.75 * f * 4.0)));
         }
         if (Specular.x > 0.0)
         {
@@ -388,7 +389,6 @@ float4 PSInstancedParticle(VSOutput pin, float2 pixel : VPOS) : SV_Target0
             float thickness = 1.0 - 0.7 * saturate(field);
             lit += pin.Color.rgb * (KeyColor * Transmission.x * scatter * thickness + Transmission.y);
         }
-        lit = ApplyFog(lit, distance(pin.WorldPos, CameraPosition));
         if (Incandescence > 0.0)
         {
             // Burning matter (cf. the temperature channel of baked explosion flipbooks, Unreal's
@@ -396,7 +396,7 @@ float4 PSInstancedParticle(VSOutput pin, float2 pixel : VPOS) : SV_Target0
             // cool first, drives a smooth ramp through the palette in HDR. Hot pixels are fire; as the
             // temperature falls the lit albedo shows through, so the same puff becomes its smoke.
             float inner = saturate((field - threshold) / max(1.0 - threshold, 0.001));
-            float temperature = pin.Heat * lerp(0.35, 1.0, inner);
+            float temperature = pin.HardnessHeat.y * lerp(0.35, 1.0, inner);
             float band = saturate(temperature) * 3.0;
             float3 ramp = lerp(Palette0.rgb, Palette1.rgb, saturate(band));
             ramp = lerp(ramp, Palette2.rgb, saturate(band - 1.0));
@@ -468,7 +468,7 @@ float4 PSDistortion(VSOutput pin) : SV_Target0
         slope = float2(MaskHeight(pin.UV + float2(e, 0), seed) - MaskHeight(pin.UV - float2(e, 0), seed),
                        MaskHeight(pin.UV + float2(0, e), seed) - MaskHeight(pin.UV - float2(0, e), seed)) / (2.0 * e);
         float threshold = pin.Erosion.x;
-        coverage = smoothstep(threshold, threshold + (1.0 - pin.EdgeHardness), MaskHeight(pin.UV, seed));
+        coverage = smoothstep(threshold, threshold + (1.0 - pin.HardnessHeat.x), MaskHeight(pin.UV, seed));
     }
     else
     {

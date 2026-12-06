@@ -25,6 +25,12 @@ public sealed class TargetMarkers(Vector3[] targets) : IDisposable
     private IndexBuffer? _indices;
     private int _primitiveCount;
 
+    /// <summary>The targets it was made with.</summary>
+    public int Capacity => targets.Length;
+
+    /// <summary>How many of the targets, from the first, are drawn.</summary>
+    public int Count { get; set; } = targets.Length;
+
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     private readonly struct MarkerVertex(Vector3 position, Vector3 normal, Color color) : IVertexType
     {
@@ -106,8 +112,9 @@ public sealed class TargetMarkers(Vector3[] targets) : IDisposable
         _effect.Parameters["CameraPosition"].SetValue(cameraPosition);
         device.SetVertexBuffer(_vertices);
         device.Indices = _indices;
-        foreach (var target in targets)
+        for (int i = 0; i < Count; ++i)
         {
+            var target = targets[i];
             _effect.Parameters["World"].SetValue(Matrix.CreateTranslation(target.X, 0f, target.Z));
             foreach (var pass in _effect.CurrentTechnique.Passes)
             {
