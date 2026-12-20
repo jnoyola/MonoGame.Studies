@@ -1,3 +1,4 @@
+using Arch.Core;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -217,14 +218,13 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
         _decalTextures.Initialize(_decalAtlas, GraphicsDevice, Content.Load<Effect>("Effects/DataWrite"));
 
         _fireEffect = new FireEffect2(Content, GraphicsDevice, _drawPacket.Flames.Capacity);
-        foreach (var slot in _slots)
+        foreach (var slot in _pool)
             slot.Initialize(Content);
         // Lit like the ground: the scene light plus the effects' point lights (the campfire's own flame).
         _campfireLogs = LitModel.FromModel(GraphicsDevice, _litModelEffect, Content.Load<Model>("Models/campfire_logs"), _drawPacket.LogWorlds.Length);
         _targetMarkers.Initialize(GraphicsDevice, _litModelEffect, MagicMissileTargets[0].Y);
 
         UpdateBatchLists();   // every emitter is registered: the batches and their render settings are final
-        UpdateShownLists();
         BuildMaterials();
         Prewarm();
         _frameThread = new FrameThread(SimulateAndPrepare, "Game");
@@ -233,6 +233,7 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
     protected override void UnloadContent()
     {
         _frameThread?.Dispose();   // first: the game thread's frame may still be running
+        World.Destroy(_world);
         _showcaseGrid.Dispose();
         _crowdGrid.Dispose();
         _ground.Dispose();
@@ -274,36 +275,37 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
         if (keyboardState.IsKeyDown(Keys.E) && !_prevKeyboardState.IsKeyDown(Keys.E))
             NextSoloEffect();
         if (keyboardState.IsKeyDown(Keys.L) && !_prevKeyboardState.IsKeyDown(Keys.L))
-        {
             Deferred = !Deferred;
-            ApplyEffectSettings();   // the window title names the path
-        }
         if (keyboardState.IsKeyDown(Keys.T) && !_prevKeyboardState.IsKeyDown(Keys.T))
             ToggleGameThread();
         _prevKeyboardState = keyboardState;
     }
 
-    /// <summary>One step of the simulation (game thread): the effects, the particles, and the lights and decals they leave.</summary>
+    /// <summary>
+    /// One step of the simulation (game thread): the effects, the particles, and the lights and decals they
+    /// leave. The live effects (Game.EffectPools.cs): stopping ones only finish their particles.
+    /// </summary>
     private void Simulate(float deltaTime)
     {
-        foreach (var slot in _slots)
-            slot.Fire(deltaTime);   // every slot: hidden ones' clocks keep running, so their phases hold
-        for (int i = 0; i < _shownSlotCount; ++i)
-            _shownSlots[i].Update(deltaTime);
+        ReleaseFinishedEffects();
+        for (int i = 0; i < _playingSlotCount; ++i)
+            _pool[_liveSlots[i]].Fire(deltaTime);
+        for (int i = 0; i < _playingSlotCount; ++i)
+            _pool[_liveSlots[i]].Update(deltaTime);
 
         UpdateParticleEmitters(deltaTime);
         UpdateParticles(deltaTime);
-        for (int i = 0; i < _shownSlotCount; ++i)
-            _shownSlots[i].LateUpdate(deltaTime);
+        for (int i = 0; i < _playingSlotCount; ++i)
+            _pool[_liveSlots[i]].LateUpdate(deltaTime);
 
         var lights = _preparePacket.Lights;
         lights.Clear();
-        for (int i = 0; i < _shownSlotCount; ++i)
-            _shownSlots[i].AddLights(lights);
+        for (int i = 0; i < _playingSlotCount; ++i)
+            _pool[_liveSlots[i]].AddLights(lights);
         var decals = _preparePacket.Decals;
         decals.Clear();
-        for (int i = 0; i < _shownSlotCount; ++i)
-            _shownSlots[i].AddDecals(decals);
+        for (int i = 0; i < _playingSlotCount; ++i)
+            _pool[_liveSlots[i]].AddDecals(decals);
         UpdateCamera();
     }
 
@@ -402,9 +404,9 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
 
     private void UpdateParticleEmitters(float deltaTime)
     {
-        for (int k = 0; k < _tickedEmitterCount; ++k)
+        for (int k = 0; k < _liveEmitterCount; ++k)
         {
-            var emitterIndex = _tickedEmitters[k];
+            var emitterIndex = _liveEmitters[k];
             ref var emitter = ref _particleEmitters[emitterIndex];
             if (!emitter.IsActive)
                 continue;

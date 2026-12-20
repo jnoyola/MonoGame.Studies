@@ -109,8 +109,8 @@ public partial class Game
 
     private void CreateRenderPackets()
     {
-        _preparePacket = new RenderPacket(_decalAtlas, _slots.Length);
-        _drawPacket = new RenderPacket(_decalAtlas, _slots.Length);
+        _preparePacket = new RenderPacket(_decalAtlas, _pool.Length);
+        _drawPacket = new RenderPacket(_decalAtlas, _pool.Length);
     }
 
     /// <summary>
@@ -141,11 +141,7 @@ public partial class Game
     }
 
     /// <summary>Switches between the game thread and the main thread alone (between frames, from input).</summary>
-    private void ToggleGameThread()
-    {
-        UseGameThread = !UseGameThread;
-        ApplyEffectSettings();   // the window title names the mode
-    }
+    private void ToggleGameThread() => UseGameThread = !UseGameThread;
 
     /// <summary>One frame on the game thread: the simulation, then its drawing prepared.</summary>
     private void SimulateAndPrepare()
@@ -174,12 +170,12 @@ public partial class Game
         LitParticleBounds(out packet.LitMin, out packet.LitMax);
 
         packet.Flames.Clear();
-        for (int i = 0; i < _shownSlotCount; ++i)
-            _shownSlots[i].AddFlames(packet.Flames, _cameraPosition, _cameraView);
+        for (int i = 0; i < _playingSlotCount; ++i)
+            _pool[_liveSlots[i]].AddFlames(packet.Flames, _cameraPosition, _cameraView);
         packet.LogCount = 0;
-        for (int i = 0; i < _shownSlotCount; ++i)
+        for (int i = 0; i < _playingSlotCount; ++i)
         {
-            var slot = _shownSlots[i];
+            var slot = _pool[_liveSlots[i]];
             if (slot.HasLogs)
                 packet.LogWorlds[packet.LogCount++] = LogsWorld(slot.Ground);
         }
@@ -194,9 +190,9 @@ public partial class Game
     {
         min = new Vector3(float.MaxValue);
         max = new Vector3(float.MinValue);
-        for (int k = 0; k < _tickedEmitterCount; ++k)
+        for (int k = 0; k < _liveEmitterCount; ++k)
         {
-            var id = _tickedEmitters[k];
+            var id = _liveEmitters[k];
             if (!_emitterShown[id] || !_particleEmitters[id].Lit || !HasBounds(id))
                 continue;
             min = Vector3.Min(min, _emitterMin[id]);

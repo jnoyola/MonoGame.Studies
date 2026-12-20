@@ -88,6 +88,16 @@ public sealed class ChainLightningEffect
 
     public ChainLightningDefinition Definition { get; }
 
+    /// <summary>Back to as built: no chain, lights out (for reuse from a pool; the emitters are reset by their owner).</summary>
+    public void Reset()
+    {
+        _impact.Reset();
+        for (int i = 0; i < MaxTargets; ++i)
+            _lights[i].Stop();
+        _links = 0;
+        _elapsed = 0f;
+    }
+
     /// <param name="seed">Picks the arcs' shapes: the same seed strikes the same way.</param>
     public void Fire(Vector3 start, ReadOnlySpan<Vector3> targets, int seed = 0)
     {

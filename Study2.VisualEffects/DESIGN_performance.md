@@ -279,21 +279,36 @@ alternative.
 - **Difference:** Baked at load from the same hash rather than authored in a DCC tool. Curl noise (Bridson
   2007) could be baked into the same lattice at no extra per-particle cost if clumping becomes visible.
 
-### Hidden effects cost nothing per frame
-- **What:** Per-frame work visits only the shown effects: a list of the shown slots and one of the emitters
-  of shown effects, rebuilt when what's shown changes (a key press), not every frame. Hidden effects pause:
-  their own animation clocks (a campfire's flame and flicker) stop until they're shown again, while the
-  shared cycle clock keeps running so each one's phase holds. Particles they already emitted finish their
-  lives unseen. At load, prewarming treats every effect as shown, so its first draw sets nothing up mid-game.
-- **Why:** The 1000-effect crowd stays loaded while only the showcase plays, as a game keeps far more
-  effects placed than playing. Visiting the hidden ones read every emitter's large struct (a cache miss
-  each) and called every slot: the showcase frame went from 1.23 to 0.66 ms of CPU, the same as with no
-  crowd loaded at all.
-- **Precedent:** Engines tick only active systems: Niagara doesn't tick inactive systems, and Unity doesn't
-  update particle systems that aren't playing; Unity's culling mode "Pause" stops systems that can't be
-  seen in the same way.
-- **Difference:** Shown is chosen by the testbed (crowd size), not by visibility or significance culling
-  (Niagara's scalability and significance, Unity's culling modes), which a game would drive it from.
+### Effects spawned and released at runtime, from pools, as entities
+- **What:** Effects are created and destroyed while the game runs. Everything costly an effect needs (its
+  emitters and their batches, ribbon storage, textures, meshes, the effect object) is built at load as a
+  pool of instances per kind, sized from content: as many of each kind as the testbed plays at once.
+  Spawning takes a free instance, resets its emitters to the kind's registered ones, places it, and creates
+  an Arch entity for it. Stopping tags the entity: it emits nothing more and its particles play out, then
+  the entity is destroyed and the instance returns to its pool. Lights, decals and flame quads end when
+  the effect stops. Per-frame work reads flat lists of the live effects and their emitters (and each
+  order-independent batch's live emitters), kept up to date as effects spawn, stop and are released:
+  each change costs only that effect's emitters, and a frame with no changes costs nothing. Effects that
+  aren't playing cost nothing, and churn costs only what changed. A pool that runs dry takes back a stopping instance of its kind early, cutting its
+  particles short. The world's chunks and recycled ids are sized at load, so spawning, stopping and
+  releasing allocate nothing.
+- **Why:** A game creates and destroys effects all the time, so a fixed set of effects shown or hidden
+  doesn't fit. Registering emitters while the game runs would change batches and render settings under the
+  render thread, and allocate. Pooling keeps all of that at load. Entities give the live set its
+  iteration without a hand-kept list, and they're how anything that moves an effect (attaching it, its
+  position and velocity) will reach it, through the same ECS path as the rest of the game. Particles stay
+  in the pooled buffers, not entities: thousands are born and die each frame.
+- **Precedent:** Niagara's component pool (components prepared once, reset and reused, released
+  automatically when the system completes) and Deactivate (spawning stops, live particles finish); Unity's
+  ObjectPool and ParticleSystem.Stop with StopEmitting. Niagara effect types cap instances and cull the
+  oldest. Niagara and VFX Graph also keep particles in per-emitter buffers. Archetype ECS (Arch, Unity
+  Entities) iterates live entities by chunk and filters by tag components.
+- **Difference:** Arch is used for storage and queries only. The per-frame loops read the lists above,
+  not its chunks (re-gathering them every frame cost more than keeping them up to date), and parallel work
+  stays on our own workers (see Threads). Arch's job scheduler was
+  slower here. Iteration order follows the entities' history (removal moves the last entity into the
+  gap), which is still deterministic for the same inputs: each emitter keeps its own random sequence, so
+  order never picks randomness.
 
 ## Content
 
@@ -503,6 +518,12 @@ alternative.
 - [Unity Manual: UI canvas batching (Optimizing Unity UI)](https://learn.unity.com/tutorial/optimizing-unity-ui)
 - [Godot Engine 3.x documentation: Optimization using batching (item reordering)](https://docs.godotengine.org/en/3.6/tutorials/performance/batching.html)
 - Emil Persson, "Graphics Gems for Games: Findings from Avalanche Studios" (SIGGRAPH 2012, Advances in Real-Time Rendering; merge-instancing)
+- [Unreal Engine API: UNiagaraComponentPool](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/Niagara/UNiagaraComponentPool)
+- [Unreal Engine: Niagara Effect Types (scalability, instance culling)](https://dev.epicgames.com/documentation/en-us/unreal-engine/scalability-and-best-practices-for-niagara)
+- [Unity Scripting API: ObjectPool](https://docs.unity3d.com/ScriptReference/Pool.ObjectPool_1.html)
+- [Unity Scripting API: ParticleSystemStopBehavior.StopEmitting](https://docs.unity3d.com/ScriptReference/ParticleSystemStopBehavior.StopEmitting.html)
+- [Unity Entities: Enableable components](https://docs.unity3d.com/Packages/com.unity.entities@1.0/manual/components-enableable.html)
+- [Arch ECS (genaray/Arch)](https://github.com/genaray/Arch)
 - [MonoGame API: SkinnedEffect](https://docs.monogame.net/api/Microsoft.Xna.Framework.Graphics.SkinnedEffect.html)
 - [OpenGL Wiki: Vertex Rendering (indirect and multi-draw)](https://www.khronos.org/opengl/wiki/Vertex_Rendering)
 - [meshoptimizer (index generation, vertex deduplication)](https://github.com/zeux/meshoptimizer)

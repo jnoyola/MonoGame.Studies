@@ -54,10 +54,10 @@ public partial class Game
         switch (_cameraMode)
         {
             case CameraMode.ToonFireball:
-                ChaseCamera(_showcaseToonFireball, ToonFireballStart, ToonFireballTarget, out target);
+                ChaseCamera(ShowcaseFireball(ShowcaseEffect.ToonFireball), ToonFireballStart, ToonFireballTarget, out target);
                 break;
             case CameraMode.PyroFireball:
-                ChaseCamera(_showcasePyroFireball, PyroFireballStart, PyroFireballTarget, out target);
+                ChaseCamera(ShowcaseFireball(ShowcaseEffect.PyroFireball), PyroFireballStart, PyroFireballTarget, out target);
                 break;
             case CameraMode.ToonImpact:
                 ImpactCamera(ToonFireballStart, ToonFireballTarget, out target);
@@ -105,14 +105,14 @@ public partial class Game
     }
 
     /// <summary>Beside the fireball in flight, on the camera's side of its lane; after impact it frames the explosion.</summary>
-    private void ChaseCamera(ProjectileEffect fireball, Vector3 start, Vector3 end, out Vector3 target)
+    private void ChaseCamera(ProjectileEffect? fireball, Vector3 start, Vector3 end, out Vector3 target)
     {
-        // Before the first launch, wait at the start of the lane, aimed down it.
-        var launched = fireball.Target != fireball.Start;
-        var p = launched ? fireball.HeadPosition : start;
+        // Before the first launch (or while it isn't playing), wait at the start of the lane, aimed down it.
+        var launched = fireball is not null && fireball.Target != fireball.Start;
+        var p = launched ? fireball!.HeadPosition : start;
         var dir = Vector3.Normalize(end - start);
         _cameraPosition = p + LaneSide(dir) * 8f + Vector3.Up * 1.5f;
-        target = fireball.InFlight || !launched ? p - dir * 1.5f : p + dir * 1.0f + Vector3.Up * 1.0f;
+        target = !launched || fireball!.InFlight ? p - dir * 1.5f : p + dir * 1.0f + Vector3.Up * 1.0f;
     }
 
     /// <summary>Fixed beside the target, so the trail flies into frame and the explosion plays against a still background.</summary>

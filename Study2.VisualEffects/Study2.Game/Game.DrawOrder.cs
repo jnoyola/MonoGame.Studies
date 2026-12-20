@@ -91,12 +91,12 @@ public partial class Game
         }
     }
 
-    /// <summary>Starts each shown emitter's bounds empty for this frame (hidden ones' are stale: check <see cref="_emitterShown"/> first).</summary>
+    /// <summary>Starts each live emitter's bounds empty for this frame (others' are stale: check <see cref="_emitterShown"/> first).</summary>
     private void ResetEmitterBounds()
     {
-        for (int k = 0; k < _tickedEmitterCount; ++k)
+        for (int k = 0; k < _liveEmitterCount; ++k)
         {
-            var id = _tickedEmitters[k];
+            var id = _liveEmitters[k];
             _emitterMin[id] = new Vector3(float.MaxValue);
             _emitterMax[id] = new Vector3(float.MinValue);
         }
@@ -114,9 +114,9 @@ public partial class Game
     /// <summary>Ribbon emitters' bounds: each live strip's ends (and the emitter, while a strip is attached).</summary>
     private void AddRibbonBounds()
     {
-        for (int k = 0; k < _tickedEmitterCount; ++k)
+        for (int k = 0; k < _liveEmitterCount; ++k)
         {
-            var id = _tickedEmitters[k];
+            var id = _liveEmitters[k];
             ref readonly var emitter = ref _particleEmitters[id];
             if (emitter.Ribbon is not { } ribbon || !_emitterShown[id])
                 continue;
@@ -146,15 +146,9 @@ public partial class Game
         _runCount = 0;
         var runEmitters = 0;
         Array.Fill(_emitterRun, (short)-1, 0, _nextEmitterId);
-        for (short batch = 0; batch < _batchCount; ++batch)
-        {
-            var first = _batchFirstEmitter[batch];
-            _batchPass[batch] = IsOpaqueMesh(first) ? RunPass.OpaqueMesh
-                : _particleEmitters[first].Distortion != 0f ? RunPass.Distortion
-                : RunPass.Translucent;
-        }
 
-        // One run per batch where order doesn't matter.
+        // One run per batch where order doesn't matter, of its live emitters with something to draw (the
+        // buckets, kept up to date as effects come and go: Game.EffectPools.cs).
         for (int at = 0; at < _batchCount; ++at)
         {
             var batch = _batchDrawOrder[at];
@@ -164,9 +158,10 @@ public partial class Game
             _runBatch[run] = batch;
             _runPass[run] = _batchPass[batch];
             _runEmitterStart[run] = runEmitters;
-            for (int k = _batchEmitterStart[batch]; k < _batchEmitterStart[batch + 1]; ++k)
+            var end = _bucketStart[batch] + _bucketCount[batch];
+            for (int k = _bucketStart[batch]; k < end; ++k)
             {
-                var id = _batchEmitters[k];
+                var id = _bucketEmitters[k];
                 if (!_emitterShown[id])
                     continue;
                 _runEmitters[runEmitters++] = id;
@@ -179,10 +174,9 @@ public partial class Game
 
         // The instances with translucent draws, far to near by their bounds' centres.
         var instances = 0;
-        for (int instance = 0; instance < _instanceCount; ++instance)
+        for (int n = 0; n < _liveSlotCount; ++n)
         {
-            if (!_instanceShown[instance])
-                continue;
+            var instance = _pool[_liveSlots[n]].Instance;
             var min = new Vector3(float.MaxValue);
             var max = new Vector3(float.MinValue);
             for (int k = _instanceEmitterStart[instance]; k < _instanceEmitterStart[instance + 1]; ++k)

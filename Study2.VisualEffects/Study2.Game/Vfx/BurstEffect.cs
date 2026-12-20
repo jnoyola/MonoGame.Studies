@@ -205,6 +205,18 @@ public sealed class BurstEffect
 
     public short EmitterId(int layer) => _ids[layer];
 
+    /// <summary>Back to as built: not triggered, no decals (for reuse from a pool; the emitters are reset by their owner).</summary>
+    public void Reset()
+    {
+        _triggered = false;
+        _decalPlays = 0;
+        _nextDecalPlay = 0;
+        _clock = 0f;
+        _time = 0f;
+        _pending = 0;
+        Array.Clear(_cyclesFired);
+    }
+
     public void Trigger(Vector3 position, Vector3 forward, Vector3 velocity)
     {
         _position = position;

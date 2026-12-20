@@ -9,12 +9,12 @@ using Study2.Game.Vfx;
 namespace Study2.Game;
 
 /// <summary>
-/// The effects in the scene, each in a slot that places it and plays it on the shared cycle. The
-/// showcase is ten slots laid out by hand; the crowd is a grid of up to 1000 more, packed tightly and
+/// The testbed's effects: places in the scene, each playing one kind of effect on the shared cycle. The
+/// showcase is ten places laid out by hand; the crowd is a grid of up to 1000 more, packed tightly and
 /// filled from the centre (R), as the load for performance work, as Study 1 packed 1000 animated
-/// characters. Any one kind of effect can play alone everywhere (E) to single out its cost. Every slot
-/// is registered at load (emitters are never registered per frame); a slot that isn't shown fires
-/// nothing more, and what it already has in flight plays out.
+/// characters. Any one kind of effect can play alone everywhere (E) to single out its cost. Changing
+/// either spawns the effects of the places that start playing and stops those of the places that end
+/// (Game.EffectPools.cs): what a stopped effect has in flight plays out.
 /// </summary>
 public partial class Game
 {
@@ -55,13 +55,11 @@ public partial class Game
     private static readonly Vector3[] CrowdLightningTargets = [new(1.5f, 1.2f, -0.5f), new(-1.5f, 1.2f, 1f), new(1f, 1.2f, 2.5f)];
 
 
-    private EffectSlot[] _slots = [];
-    // The shown slots, for the per-frame loops (UpdateShownLists).
-    private EffectSlot[] _shownSlots = [];
-    private int _shownSlotCount;
-    private int _showcaseSlotCount;
-    private ProjectileEffect _showcaseToonFireball = null!;
-    private ProjectileEffect _showcasePyroFireball = null!;
+    // The places: the showcase's, then the crowd's (nearest the centre first); each one's playing
+    // effect (its instance in the pool), or -1.
+    private EffectPlace[] _places = [];
+    private int[] _placeSlot = [];
+    private int _showcasePlaceCount;
     private int _crowdSizeIndex;
     private ShowcaseEffect _soloEffect = ShowcaseEffect.All;
     private Vector3 _crowdCameraPosition;
@@ -71,42 +69,68 @@ public partial class Game
     private bool CrowdShown => CrowdSize > 0;
 
     /// <summary>Effects shown, for the HUD.</summary>
-    public int EffectCount => CrowdShown ? CrowdSize : _showcaseSlotCount;
+    public int EffectCount => CrowdShown ? CrowdSize : _showcasePlaceCount;
 
     /// <summary>The kind playing alone (1 to 10, in <see cref="ShowcaseEffect"/> order), or 0 for all, for the HUD.</summary>
     public int SoloEffect => (int)_soloEffect;
 
     private void CreateEffects()
     {
-        // The showcase first, in its original order, so its emitters register exactly as before.
-        EffectSlot[] showcase =
+        EffectPlace[] showcase =
         [
-            AsTemplate(ShowcaseEffect.ToonCampfire, () => new CampfireSlot(this, ShowcaseEffect.ToonCampfire, ToonCampfirePosition, 0f, lightSeed: 3f)),
-            AsTemplate(ShowcaseEffect.PyroCampfire, () => new CampfireSlot(this, ShowcaseEffect.PyroCampfire, PyroCampfirePosition, 0f, lightSeed: 7f)),
-            AsTemplate(ShowcaseEffect.ToonFireball, () => new ProjectileSlot(this, ShowcaseEffect.ToonFireball, SpellDefinitions.Fireball(), ToonFireballStart, ToonFireballTarget, 0f)),
-            AsTemplate(ShowcaseEffect.PyroFireball, () => new ProjectileSlot(this, ShowcaseEffect.PyroFireball, SpellDefinitions.FireballPyro(), PyroFireballStart, PyroFireballTarget, 0f)),
-            AsTemplate(ShowcaseEffect.WaterGeyser, () => new BurstSlot(this, ShowcaseEffect.WaterGeyser, WaterDefinitions.WaterGeyser(), GeyserPosition, GeyserTriggerTime, 0f)),
-            AsTemplate(ShowcaseEffect.ArcaneBlink, () => new BurstSlot(this, ShowcaseEffect.ArcaneBlink, ArcaneDefinitions.ArcaneBlink(), BlinkPosition, BlinkTriggerTime, 0f)),
-            AsTemplate(ShowcaseEffect.EarthSlam, () => new BurstSlot(this, ShowcaseEffect.EarthSlam, EarthDefinitions.EarthSlam(), EarthSlamPosition, EarthSlamTriggerTime, 0f)),
-            AsTemplate(ShowcaseEffect.FrostNova, () => new BurstSlot(this, ShowcaseEffect.FrostNova, FrostDefinitions.FrostNova(), FrostNovaPosition, FrostNovaTriggerTime, 0f)),
-            AsTemplate(ShowcaseEffect.MagicMissile, () => new VolleySlot(this, MagicMissileStart, MagicMissileTargets, 0f, seed: 0)),
-            AsTemplate(ShowcaseEffect.ChainLightning, () => new ChainSlot(this, ChainLightningStart, ChainLightningTargets, 0f, seed: 0)),
+            new() { Kind = ShowcaseEffect.ToonCampfire, Ground = ToonCampfirePosition, LightSeed = 3f },
+            new() { Kind = ShowcaseEffect.PyroCampfire, Ground = PyroCampfirePosition, LightSeed = 7f },
+            ProjectilePlace(ShowcaseEffect.ToonFireball, ToonFireballStart, ToonFireballTarget, 0f),
+            ProjectilePlace(ShowcaseEffect.PyroFireball, PyroFireballStart, PyroFireballTarget, 0f),
+            new() { Kind = ShowcaseEffect.WaterGeyser, Ground = GeyserPosition },
+            new() { Kind = ShowcaseEffect.ArcaneBlink, Ground = BlinkPosition },
+            new() { Kind = ShowcaseEffect.EarthSlam, Ground = EarthSlamPosition },
+            new() { Kind = ShowcaseEffect.FrostNova, Ground = FrostNovaPosition },
+            CasterPlace(ShowcaseEffect.MagicMissile, MagicMissileStart, MagicMissileTargets, 0f, seed: 0),
+            CasterPlace(ShowcaseEffect.ChainLightning, ChainLightningStart, ChainLightningTargets, 0f, seed: 0),
         ];
-        _showcaseToonFireball = ((ProjectileSlot)showcase[2]).Effect;
-        _showcasePyroFireball = ((ProjectileSlot)showcase[3]).Effect;
-        _showcaseSlotCount = showcase.Length;
+        _showcasePlaceCount = showcase.Length;
+        _places = new EffectPlace[showcase.Length + CrowdCapacity];
+        showcase.CopyTo(_places, 0);
+        var crowd = CrowdPlaces();
+        for (int i = 0; i < crowd.Length; ++i)
+            _places[showcase.Length + i] = CrowdPlace(crowd[i], i);
+        _placeSlot = new int[_places.Length];
+        Array.Fill(_placeSlot, -1);
 
-        _slots = new EffectSlot[showcase.Length + CrowdCapacity];
-        showcase.CopyTo(_slots, 0);
-        var places = CrowdPlaces();
-        for (int i = 0; i < places.Length; ++i)
-        {
-            var place = places[i];
-            var index = i;
-            _slots[showcase.Length + i] = AsTemplate((ShowcaseEffect)(place.W + 1), () => CreateCrowdSlot(place, index));
-        }
+        // Each kind's pool holds as many as the testbed plays at once: the showcase and the crowd never
+        // play together, so the larger of the two.
+        var showcaseCount = new int[EffectKindCount + 1];
+        var crowdCount = new int[EffectKindCount + 1];
+        for (int p = 0; p < _places.Length; ++p)
+            ++(p < showcase.Length ? showcaseCount : crowdCount)[(int)_places[p].Kind];
+        var capacity = new int[EffectKindCount + 1];
+        for (int kind = 1; kind <= EffectKindCount; ++kind)
+            capacity[kind] = Math.Max(showcaseCount[kind], crowdCount[kind]);
+        CreatePools(capacity, CreateSlot);
         ApplyEffectSettings();
     }
+
+    /// <summary>An instance of <paramref name="kind"/> for its pool, registering its emitters at the origin (load time).</summary>
+    private EffectSlot CreateSlot(ShowcaseEffect kind) => kind switch
+    {
+        ShowcaseEffect.ToonCampfire or ShowcaseEffect.PyroCampfire => new CampfireSlot(this, kind),
+        ShowcaseEffect.ToonFireball => new ProjectileSlot(this, kind, SpellDefinitions.Fireball()),
+        ShowcaseEffect.PyroFireball => new ProjectileSlot(this, kind, SpellDefinitions.FireballPyro()),
+        ShowcaseEffect.WaterGeyser => new BurstSlot(this, kind, WaterDefinitions.WaterGeyser(), GeyserTriggerTime),
+        ShowcaseEffect.ArcaneBlink => new BurstSlot(this, kind, ArcaneDefinitions.ArcaneBlink(), BlinkTriggerTime),
+        ShowcaseEffect.EarthSlam => new BurstSlot(this, kind, EarthDefinitions.EarthSlam(), EarthSlamTriggerTime),
+        ShowcaseEffect.FrostNova => new BurstSlot(this, kind, FrostDefinitions.FrostNova(), FrostNovaTriggerTime),
+        ShowcaseEffect.MagicMissile => new VolleySlot(this),
+        ShowcaseEffect.ChainLightning => new ChainSlot(this),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
+    private static EffectPlace ProjectilePlace(ShowcaseEffect kind, Vector3 start, Vector3 target, float phase) =>
+        new() { Kind = kind, Ground = target - Vector3.Up, Start = start, Targets = [target], Phase = phase };
+
+    private static EffectPlace CasterPlace(ShowcaseEffect kind, Vector3 start, Vector3[] targets, float phase, int seed) =>
+        new() { Kind = kind, Ground = new Vector3(start.X, 0f, start.Z), Start = start, Targets = targets, Phase = phase, Seed = seed };
 
     /// <summary>
     /// The crowd's places, nearest the centre first (the R sizes take a prefix, so each size is a
@@ -133,7 +157,7 @@ public partial class Game
         return places;
     }
 
-    private EffectSlot CreateCrowdSlot(Vector4 place, int index)
+    private static EffectPlace CrowdPlace(Vector4 place, int index)
     {
         var ground = new Vector3(place.X, 0f, place.Z);
         // Spread over the cycle by the golden ratio (even for any count), so the crowd's peaks don't all
@@ -141,18 +165,14 @@ public partial class Game
         var phase = index * 0.618034f % 1f * CycleLength;
         var fireballTarget = ground + Vector3.Up;
         var fireballStart = fireballTarget - Vector3.Normalize(FlightPath) * CrowdFireballLane;
-        return (ShowcaseEffect)(place.W + 1) switch
+        var kind = (ShowcaseEffect)(place.W + 1);
+        return kind switch
         {
-            ShowcaseEffect.ToonCampfire => new CampfireSlot(this, ShowcaseEffect.ToonCampfire, ground, phase, lightSeed: 11f + index),
-            ShowcaseEffect.PyroCampfire => new CampfireSlot(this, ShowcaseEffect.PyroCampfire, ground, phase, lightSeed: 11f + index),
-            ShowcaseEffect.ToonFireball => new ProjectileSlot(this, ShowcaseEffect.ToonFireball, SpellDefinitions.Fireball(), fireballStart, fireballTarget, phase),
-            ShowcaseEffect.PyroFireball => new ProjectileSlot(this, ShowcaseEffect.PyroFireball, SpellDefinitions.FireballPyro(), fireballStart, fireballTarget, phase),
-            ShowcaseEffect.WaterGeyser => new BurstSlot(this, ShowcaseEffect.WaterGeyser, WaterDefinitions.WaterGeyser(), ground, GeyserTriggerTime, phase),
-            ShowcaseEffect.ArcaneBlink => new BurstSlot(this, ShowcaseEffect.ArcaneBlink, ArcaneDefinitions.ArcaneBlink(), ground, BlinkTriggerTime, phase),
-            ShowcaseEffect.EarthSlam => new BurstSlot(this, ShowcaseEffect.EarthSlam, EarthDefinitions.EarthSlam(), ground, EarthSlamTriggerTime, phase),
-            ShowcaseEffect.FrostNova => new BurstSlot(this, ShowcaseEffect.FrostNova, FrostDefinitions.FrostNova(), ground, FrostNovaTriggerTime, phase),
-            ShowcaseEffect.MagicMissile => new VolleySlot(this, ground + CrowdMissileStart, Offset(CrowdMissileTargets, ground), phase, seed: 1000 * (index + 1)),
-            _ => new ChainSlot(this, ground + CrowdLightningStart, Offset(CrowdLightningTargets, ground), phase, seed: 1000 * (index + 1)),
+            ShowcaseEffect.ToonCampfire or ShowcaseEffect.PyroCampfire => new() { Kind = kind, Ground = ground, Phase = phase, LightSeed = 11f + index },
+            ShowcaseEffect.ToonFireball or ShowcaseEffect.PyroFireball => ProjectilePlace(kind, fireballStart, fireballTarget, phase),
+            ShowcaseEffect.MagicMissile => CasterPlace(kind, ground + CrowdMissileStart, Offset(CrowdMissileTargets, ground), phase, seed: 1000 * (index + 1)),
+            ShowcaseEffect.ChainLightning => CasterPlace(kind, ground + CrowdLightningStart, Offset(CrowdLightningTargets, ground), phase, seed: 1000 * (index + 1)),
+            _ => new() { Kind = kind, Ground = ground, Phase = phase },
         };
     }
 
@@ -169,45 +189,41 @@ public partial class Game
     }
 
     /// <summary>
-    /// Lists the shown slots and the emitters of shown effects for the per-frame loops, so effects that are
-    /// placed but hidden cost no per-frame work, however many there are: as engines tick only active
-    /// systems (Niagara doesn't tick inactive systems; Unity doesn't update particle systems that aren't
-    /// playing). Hidden effects' particles finish their lives unseen. On a key press only.
-    /// <paramref name="everything"/>: every effect, as if all were shown (load-time prewarming).
+    /// Plays the showcase or the crowd at the chosen size, of the chosen kinds; on a key press only. Places
+    /// that stop playing stop their effects, then places that start playing spawn theirs, in place order;
+    /// places that play on keep theirs.
     /// </summary>
-    private void UpdateShownLists(bool everything = false)
-    {
-        if (_shownSlots.Length != _slots.Length)
-            _shownSlots = new EffectSlot[_slots.Length];
-        _shownSlotCount = 0;
-        Array.Fill(_instanceShown, true, 0, _instanceCount);   // emitters outside any slot always tick
-        foreach (var slot in _slots)
-        {
-            var shown = everything || slot.Shown;
-            if (slot.Instance >= 0)
-                _instanceShown[slot.Instance] = shown;
-            if (shown)
-                _shownSlots[_shownSlotCount++] = slot;
-        }
-        _tickedEmitterCount = 0;
-        for (short id = 0; id < _nextEmitterId; ++id)
-            if (_instanceShown[_emitterInstance[id]])
-                _tickedEmitters[_tickedEmitterCount++] = id;
-    }
-
-    /// <summary>Shows the showcase or the crowd at the chosen size, playing the chosen kinds; on a key press only.</summary>
     private void ApplyEffectSettings()
     {
         var crowd = CrowdSize;
-        for (int i = 0; i < _slots.Length; ++i)
-            _slots[i].Show(i < _showcaseSlotCount ? crowd == 0 : i - _showcaseSlotCount < crowd, _soloEffect);
-        UpdateShownLists();
+        for (int p = 0; p < _places.Length; ++p)
+        {
+            if (_placeSlot[p] >= 0 && !Plays(p, crowd))
+            {
+                StopEffect(_placeSlot[p]);
+                _placeSlot[p] = -1;
+            }
+        }
+        for (int p = 0; p < _places.Length; ++p)
+            if (_placeSlot[p] < 0 && Plays(p, crowd))
+                _placeSlot[p] = SpawnEffect(in _places[p]);
         _targetMarkerCount = crowd == 0 ? _targetMarkers.Capacity : 0;   // the crowd's strikes hit open ground
         if (crowd > 0)
             FrameCrowd();
-        Window.Title = $"Study 2: {EffectCount} effects, " + (_soloEffect == ShowcaseEffect.All ? "all kinds" : $"{_soloEffect} alone")
-            + (Deferred ? ", deferred lighting" : ", forward lighting")
-            + (UseGameThread ? ", game thread" : ", one thread");
+    }
+
+    /// <summary>Whether place <paramref name="p"/> plays: the showcase's with no crowd, else the crowd's first <paramref name="crowd"/>; of the chosen kinds.</summary>
+    private bool Plays(int p, int crowd) =>
+        (p < _showcasePlaceCount ? crowd == 0 : p - _showcasePlaceCount < crowd)
+        && (_soloEffect == ShowcaseEffect.All || _soloEffect == _places[p].Kind);
+
+    /// <summary>A showcase fireball, while its place plays (the chase cameras follow it).</summary>
+    private ProjectileEffect? ShowcaseFireball(ShowcaseEffect kind)
+    {
+        for (int p = 0; p < _showcasePlaceCount; ++p)
+            if (_places[p].Kind == kind && _placeSlot[p] >= 0)
+                return ((ProjectileSlot)_pool[_placeSlot[p]]).Effect;
+        return null;
     }
 
     /// <summary>
@@ -225,7 +241,7 @@ public partial class Game
         var max = new Vector3(float.MinValue);
         for (int i = 0; i < CrowdCapacity; ++i)
         {
-            var ground = _slots[_showcaseSlotCount + i].Ground;
+            var ground = _places[_showcasePlaceCount + i].Ground;
             min = Vector3.Min(min, ground);
             max = Vector3.Max(max, ground);
         }
@@ -300,37 +316,52 @@ public partial class Game
     }
 
     /// <summary>
-    /// One effect placed in the scene, fired on the shared cycle at its own phase. The phases run in a
-    /// fixed order each frame (fire, update; after the particles, late update, lights, decals, flames),
-    /// so the showcase plays exactly as it did before slots.
+    /// Where and how a place plays its effect: the ground under it; for travelling effects, where they set
+    /// out from and their targets (a fireball has one); its phase in the cycle; and seeds for its variations.
     /// </summary>
-    private abstract class EffectSlot(ShowcaseEffect kind, Vector3 ground, float phase)
+    private readonly struct EffectPlace
     {
-        private float _cycleTime = -FirstCycleDelay - phase;
+        public ShowcaseEffect Kind { get; init; }
+        public Vector3 Ground { get; init; }
+        public Vector3 Start { get; init; }
+        public Vector3[] Targets { get; init; }
+        public float Phase { get; init; }
+        public int Seed { get; init; }
+        public float LightSeed { get; init; }
+    }
+
+    /// <summary>
+    /// A pooled instance of one kind of effect (Game.EffectPools.cs), fired on the shared cycle at its place's
+    /// phase. Built once at load, registering its emitters; each spawn resets and places it. The phases run
+    /// in a fixed order each frame (fire, update; after the particles, late update, lights, decals, flames).
+    /// </summary>
+    private abstract class EffectSlot(ShowcaseEffect kind)
+    {
+        private float _cycleTime;
 
         public ShowcaseEffect Kind { get; } = kind;
 
         /// <summary>Where the effect stands, at ground level.</summary>
-        public Vector3 Ground { get; } = ground;
+        public Vector3 Ground { get; private set; }
 
-        public bool Shown { get; private set; }
-
-        /// <summary>The effect instance its emitters belong to (Game.DrawOrder.cs); -1 until registered.</summary>
+        /// <summary>The draw-order instance its emitters belong to (Game.DrawOrder.cs).</summary>
         public int Instance { get; set; } = -1;
 
-        /// <summary>Whether it fires: shown, and its kind is playing.</summary>
-        protected bool Plays { get; private set; }
+        /// <summary>Its emitters: registered together, so consecutive ids.</summary>
+        public short FirstEmitter { get; set; }
+        public int EmitterCount { get; set; }
 
         /// <summary>When it fires in the cycle; NaN for effects that run continuously.</summary>
         protected virtual float TriggerTime => float.NaN;
 
         public virtual bool HasLogs => false;
 
-        public void Show(bool shown, ShowcaseEffect solo)
+        /// <summary>Resets it to play at <paramref name="place"/> from the start of its cycle (its emitters are already reset).</summary>
+        public void Spawn(in EffectPlace place)
         {
-            Shown = shown;
-            Plays = shown && (solo == ShowcaseEffect.All || solo == Kind);
-            OnShow();
+            Ground = place.Ground;
+            _cycleTime = -FirstCycleDelay - place.Phase;
+            OnSpawn(in place);
         }
 
         /// <summary>Fires the effect if its moment in the cycle came this frame.</summary>
@@ -338,13 +369,13 @@ public partial class Game
         {
             var previous = _cycleTime;
             _cycleTime += deltaTime;
-            if (Plays && Reached(previous, _cycleTime, TriggerTime))
+            if (Reached(previous, _cycleTime, TriggerTime))
                 Trigger();
             if (_cycleTime >= CycleLength)
                 _cycleTime -= CycleLength;
         }
 
-        protected virtual void OnShow() { }
+        protected abstract void OnSpawn(in EffectPlace place);
         protected virtual void Trigger() { }
         public virtual void Initialize(ContentManager content) { }
         public virtual void Update(float deltaTime) { }
@@ -358,12 +389,21 @@ public partial class Game
     /// <summary>A campfire on its logs: the toon flame shader with embers and smoke, or the incandescent particle fire.</summary>
     private sealed class CampfireSlot : EffectSlot
     {
+        // The fire's light on its logs and the ground: a warm, slowly flickering point light in the flame.
+        private static readonly EffectLightDefinition LightDefinition = new()
+        {
+            Color = new Vector3(1.0f, 0.4f, 0.12f) * 1.2f,
+            Radius = 7f,
+            Flicker = 0.25f,
+            FlickerFrequency = 5f,
+        };
+
         private readonly IParticleHost _host;
         private readonly BillboardFlameComponent2? _flame;
         private readonly short[] _emitters;
         private EffectLight _light;
 
-        public CampfireSlot(Game game, ShowcaseEffect kind, Vector3 ground, float phase, float lightSeed) : base(kind, ground, phase)
+        public CampfireSlot(Game game, ShowcaseEffect kind) : base(kind)
         {
             _host = game;
             if (kind == ShowcaseEffect.ToonCampfire)
@@ -374,30 +414,31 @@ public partial class Game
                 _flame = new BillboardFlameComponent2()
                 {
                     MaskAsset = "Masks/campfire_mask",
-                    Position = ground + new Vector3(0, 0.15f, 0),
                     Scale = new Vector2(1.75f, 2.5f),
                     BillboardMode = FlameBillboardMode.ViewAligned,
                     HeatTurbulence = 1f,
                 };
             }
-            _emitters = Register(game, kind == ShowcaseEffect.ToonCampfire ? CampfireDefinitions.Toon(ground) : CampfireDefinitions.Pyro(ground));
-            // The fire's light on its logs and the ground: a warm, slowly flickering point light in the flame.
-            _light = new EffectLight(new EffectLightDefinition
-            {
-                Color = new Vector3(1.0f, 0.4f, 0.12f) * 1.2f,
-                Radius = 7f,
-                Flicker = 0.25f,
-                FlickerFrequency = 5f,
-            }, lightSeed);
-            _light.Start(ground + new Vector3(0f, 0.9f, 0f));
+            var emitters = kind == ShowcaseEffect.ToonCampfire ? CampfireDefinitions.Toon(Vector3.Zero) : CampfireDefinitions.Pyro(Vector3.Zero);
+            _emitters = new short[emitters.Length];
+            for (int i = 0; i < emitters.Length; ++i)
+                _emitters[i] = game.AddEmitter(in emitters[i]);
         }
 
         public override bool HasLogs => true;
 
-        protected override void OnShow()
+        protected override void OnSpawn(in EffectPlace place)
         {
+            // The emitters were registered around the origin.
             foreach (var id in _emitters)
-                _host.Emitter(id).IsActive = Plays;
+            {
+                ref var emitter = ref _host.Emitter(id);
+                emitter.Position += place.Ground;
+            }
+            if (_flame is not null)
+                _flame.Position = place.Ground + new Vector3(0, 0.15f, 0);
+            _light = new EffectLight(LightDefinition, place.LightSeed);
+            _light.Start(place.Ground + new Vector3(0f, 0.9f, 0f));
         }
 
         public override void Initialize(ContentManager content) => _flame?.Initialize(content);
@@ -408,35 +449,26 @@ public partial class Game
             _light.Update(deltaTime);
         }
 
-        public override void AddLights(PointLightList lights)
-        {
-            if (Plays)
-                _light.AddTo(lights);
-        }
+        public override void AddLights(PointLightList lights) => _light.AddTo(lights);
 
-        public override void AddFlames(FlameList flames, Vector3 cameraPosition, Matrix view)
-        {
-            if (Plays)
-                _flame?.Record(flames, cameraPosition, view);
-        }
-
-        private static short[] Register(Game game, ParticleEmitter[] emitters)
-        {
-            var ids = new short[emitters.Length];
-            for (int i = 0; i < emitters.Length; ++i)
-                ids[i] = game.AddEmitter(in emitters[i]);
-            return ids;
-        }
+        public override void AddFlames(FlameList flames, Vector3 cameraPosition, Matrix view) => _flame?.Record(flames, cameraPosition, view);
     }
 
     /// <summary>A fireball launched down its lane, exploding at the target.</summary>
-    private sealed class ProjectileSlot(Game game, ShowcaseEffect kind, ProjectileDefinition definition, Vector3 start, Vector3 target, float phase)
-        : EffectSlot(kind, target - Vector3.Up, phase)
+    private sealed class ProjectileSlot(Game game, ShowcaseEffect kind, ProjectileDefinition definition) : EffectSlot(kind)
     {
+        private Vector3 _start, _target;
+
         public ProjectileEffect Effect { get; } = new(definition, game);
 
         protected override float TriggerTime => FireballLaunchTime;
-        protected override void Trigger() => Effect.Launch(start, target);
+        protected override void OnSpawn(in EffectPlace place)
+        {
+            Effect.Reset();
+            _start = place.Start;
+            _target = place.Targets[0];
+        }
+        protected override void Trigger() => Effect.Launch(_start, _target);
         public override void Initialize(ContentManager content) => Effect.Initialize(content);
         public override void Update(float deltaTime) => Effect.Update(deltaTime);
         public override void AddLights(PointLightList lights) => Effect.AddLights(lights);
@@ -445,40 +477,60 @@ public partial class Game
     }
 
     /// <summary>A one-shot burst in place: the geyser, the blink, the slam and the nova.</summary>
-    private sealed class BurstSlot(Game game, ShowcaseEffect kind, BurstEffectDefinition definition, Vector3 position, float triggerTime, float phase)
-        : EffectSlot(kind, position, phase)
+    private sealed class BurstSlot(Game game, ShowcaseEffect kind, BurstEffectDefinition definition, float triggerTime) : EffectSlot(kind)
     {
         private readonly BurstEffect _effect = new(definition, game);
 
         protected override float TriggerTime => triggerTime;
+        protected override void OnSpawn(in EffectPlace place) => _effect.Reset();
         protected override void Trigger() => _effect.Trigger(Ground, Vector3.Forward, Vector3.Zero);
         public override void Update(float deltaTime) => _effect.Update(deltaTime);
         public override void AddDecals(DecalList decals) => _effect.AddDecals(decals);
     }
 
     /// <summary>A volley of seeking missiles from the caster, shared among its targets.</summary>
-    private sealed class VolleySlot(Game game, Vector3 start, Vector3[] targets, float phase, int seed)
-        : EffectSlot(ShowcaseEffect.MagicMissile, new Vector3(start.X, 0f, start.Z), phase)
+    private sealed class VolleySlot(Game game) : EffectSlot(ShowcaseEffect.MagicMissile)
     {
         private readonly VolleyEffect _effect = new(MagicMissileDefinitions.MagicMissile(), game);
-        private int _seed = seed;   // each cast hunts differently, as in play; replays stay identical
+        private readonly Vector3[] _targets = new Vector3[VolleyEffect.MaxTargets];
+        private int _targetCount;
+        private Vector3 _start;
+        private int _seed;   // each cast hunts differently, as in play; replays stay identical
 
         protected override float TriggerTime => MagicMissileFireTime;
-        protected override void Trigger() => _effect.Fire(start, targets, _seed++);
+        protected override void OnSpawn(in EffectPlace place)
+        {
+            _effect.Reset();
+            _start = place.Start;
+            place.Targets.CopyTo(_targets, 0);
+            _targetCount = place.Targets.Length;
+            _seed = place.Seed;
+        }
+        protected override void Trigger() => _effect.Fire(_start, _targets.AsSpan(0, _targetCount), _seed++);
         public override void Initialize(ContentManager content) => _effect.Initialize(content);
         public override void Update(float deltaTime) => _effect.Update(deltaTime);
         public override void AddLights(PointLightList lights) => _effect.AddLights(lights);
     }
 
     /// <summary>Chain lightning from the caster, leaping through its targets.</summary>
-    private sealed class ChainSlot(Game game, Vector3 start, Vector3[] targets, float phase, int seed)
-        : EffectSlot(ShowcaseEffect.ChainLightning, new Vector3(start.X, 0f, start.Z), phase)
+    private sealed class ChainSlot(Game game) : EffectSlot(ShowcaseEffect.ChainLightning)
     {
         private readonly ChainLightningEffect _effect = new(LightningDefinitions.ChainLightning(), game);
-        private int _seed = seed;   // each cast strikes differently; replays stay identical
+        private readonly Vector3[] _targets = new Vector3[ChainLightningEffect.MaxTargets];
+        private int _targetCount;
+        private Vector3 _start;
+        private int _seed;   // each cast strikes differently; replays stay identical
 
         protected override float TriggerTime => ChainLightningFireTime;
-        protected override void Trigger() => _effect.Fire(start, targets, _seed++);
+        protected override void OnSpawn(in EffectPlace place)
+        {
+            _effect.Reset();
+            _start = place.Start;
+            place.Targets.CopyTo(_targets, 0);
+            _targetCount = place.Targets.Length;
+            _seed = place.Seed;
+        }
+        protected override void Trigger() => _effect.Fire(_start, _targets.AsSpan(0, _targetCount), _seed++);
         public override void Update(float deltaTime) => _effect.Update(deltaTime);
         public override void AddLights(PointLightList lights) => _effect.AddLights(lights);
     }

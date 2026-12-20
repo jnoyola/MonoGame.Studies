@@ -29,12 +29,7 @@ public partial class Game
     /// </summary>
     private readonly ParticleEmitter[] _batchRenderSettings = new ParticleEmitter[MaxEmitters];
 
-    // Each batch's emitters (ribbons draw per emitter), as ranges of one array; built after registration.
-    private readonly int[] _batchEmitterStart = new int[MaxEmitters + 1];
-    private readonly short[] _batchEmitters = new short[MaxEmitters];
     private bool _batchListsStale;
-
-    private readonly int[] _batchBucketCursor = new int[MaxEmitters];   // scratch while listing
 
     // Each run's particles, gathered once a frame: run r's are _bucketedParticles[_runBucketStart[r] ..
     // _runBucketStart[r + 1]], indices into _particles, back to front (a counting sort: O(particles +
@@ -45,12 +40,8 @@ public partial class Game
     private readonly short[] _bucketedBatch = new short[MaxParticles];   // each gathered particle's batch
     private readonly short[] _particleEmitter = new short[MaxParticles]; // each pool particle's emitter, -1 if hidden
 
-    // Each emitter drawn this frame: its effect is shown and it is active (SortParticlesBackToFront).
+    // Each emitter drawn this frame: its effect is live and it is active (SortParticlesBackToFront).
     private readonly bool[] _emitterShown = new bool[MaxEmitters];
-    // The emitters of shown effects, which per-frame work visits (UpdateShownLists), and each instance's shown state.
-    private readonly short[] _tickedEmitters = new short[MaxEmitters];
-    private int _tickedEmitterCount;
-    private readonly bool[] _instanceShown = new bool[MaxEmitters];
     private readonly bool[] _batchIsSprite = new bool[MaxEmitters];
 
     // Templates while effects register (load time only): the kind of effect being registered and how many
@@ -155,7 +146,7 @@ public partial class Game
         && a.EdgeHardness == b.EdgeHardness && a.NoiseStrength == b.NoiseStrength && a.NoiseScale == b.NoiseScale
         && a.Erosion.Equals(b.Erosion) && a.Heat.Equals(b.Heat);
 
-    /// <summary>Lists each batch's emitters and copies its render settings, once registration is done (load time).</summary>
+    /// <summary>Copies each batch's render settings and lists each instance's emitters, once registration is done (load time).</summary>
     private void UpdateBatchLists()
     {
         if (!_batchListsStale)
@@ -163,15 +154,8 @@ public partial class Game
         _batchListsStale = false;
         for (int b = 0; b < _batchCount; ++b)
             _batchRenderSettings[b] = _particleEmitters[_batchFirstEmitter[b]];
-        Array.Clear(_batchEmitterStart, 0, _batchCount + 1);
-        for (int id = 0; id < _nextEmitterId; ++id)
-            ++_batchEmitterStart[_emitterBatch[id] + 1];
-        for (int b = 0; b < _batchCount; ++b)
-            _batchEmitterStart[b + 1] += _batchEmitterStart[b];
-        Array.Copy(_batchEmitterStart, _batchBucketCursor, _batchCount);
-        for (short id = 0; id < _nextEmitterId; ++id)
-            _batchEmitters[_batchBucketCursor[_emitterBatch[id]]++] = id;
         UpdateInstanceLists();
+        BuildBuckets();
     }
 
     /// <summary>
@@ -227,9 +211,9 @@ public partial class Game
         // Each emitter's visibility, read once into a compact array rather than from the (large) emitter
         // for every particle.
         Array.Clear(_emitterShown, 0, _nextEmitterId);
-        for (int k = 0; k < _tickedEmitterCount; ++k)
+        for (int k = 0; k < _liveEmitterCount; ++k)
         {
-            var id = _tickedEmitters[k];
+            var id = _liveEmitters[k];
             _emitterShown[id] = _particleEmitters[id].IsActive;
         }
         ResetEmitterBounds();
@@ -284,8 +268,8 @@ public partial class Game
     /// <summary>
     /// Builds every sprite run's vertices (the distortion pass's too) in parallel into the render packet,
     /// each particle at its place in the gathered order (run by run, back to front), for one upload. Mesh
-    /// and ribbon runs leave their places unused. Also each run's volume normal, from its batch's first
-    /// emitter as it stands this frame.
+    /// and ribbon runs leave their places unused. Also each run's volume normal, centred on the run's first
+    /// emitter as it stands this frame (its batch's settings).
     /// </summary>
     private void BuildSpriteVertices()
     {
@@ -299,9 +283,9 @@ public partial class Game
         {
             packet.RunVertexStart[run] = _runBucketStart[run];
             packet.RunVertexCount[run] = _batchIsSprite[_runBatch[run]] ? _runBucketStart[run + 1] - _runBucketStart[run] : 0;
-            ref readonly var emitter = ref _particleEmitters[_batchFirstEmitter[_runBatch[run]]];
-            packet.RunVolumeNormal[run] = emitter.Lit && emitter.VolumeNormalShape != VolumeNormalShape.None
-                ? new Vector4(emitter.Position, emitter.VolumeNormalRadius)
+            ref readonly var settings = ref _batchRenderSettings[_runBatch[run]];
+            packet.RunVolumeNormal[run] = settings.Lit && settings.VolumeNormalShape != VolumeNormalShape.None
+                ? new Vector4(_particleEmitters[_runEmitters[_runEmitterStart[run]]].Position, settings.VolumeNormalRadius)
                 : Vector4.Zero;
         }
         var total = _runBucketStart[_runCount];

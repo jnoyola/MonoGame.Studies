@@ -139,19 +139,21 @@ This study includes the following:
 </p>
 
 Finally the showcase becomes a crowd: up to 1000 of its effects play at once, with about 50,000 particles,
-hundreds of point lights and decals, and every translucent draw kept in back-to-front order. This stage
-measures where the frame goes and takes it apart piece by piece. Depending on hardware, these
-optimizations could provide a 4x increase in performance for a crowd of 1000 effects.
+500 ribbons, 370 point lights and hundreds of decals, and every translucent draw kept in back-to-front order.
+This stage measures where the frame goes and takes it apart piece by piece. Depending on hardware, these
+optimizations could provide a 4x increase in performance for a crowd of 1000 effects. On an RTX 2080 and
+an i7-9700K, the crowd of 1000 runs at 4K at close to 60 fps, with the CPU's frame done in about 10 ms.
 
 This study includes the following:
 1. A testbed for performance, playing the showcase's effects in crowds of 100 to 1000, with HUD toggles to compare forward and deferred lighting
-2. Batched draws by emitter template, one vertex upload per frame, and ribbons joined into one draw
-3. One material for all sprites, through a mask atlas and a table of material settings, so neighbouring sprites of different effects share a draw
-4. Particle simulation and vertex building as parallel jobs on our own worker threads, a radix sort of particles, and a game thread running a frame ahead of the render thread
-5. Clustered forward lights and decals, with a deferred path to compare, and per-frame data written by drawing instead of texture uploads
-6. A translucency lighting volume, so particles are lit per pixel without looping over lights
-7. Turbulence from a baked noise lattice instead of noise evaluated per particle
-8. Sprite outlines fitted to their masks, so the GPU skips the empty pixels around each sprite
+2. Effects spawned and released at runtime from pools, each an Arch entity while it lives, so effects that aren't playing cost nothing
+3. Batched draws by emitter template, one vertex upload per frame, and ribbons joined into one draw
+4. One material for all sprites, through a mask atlas and a table of material settings, so neighbouring sprites of different effects share a draw
+5. Particle simulation and vertex building as parallel jobs on our own worker threads, a radix sort of particles, and a game thread running a frame ahead of the render thread
+6. Clustered forward lights and decals, with a deferred path to compare, and per-frame data written by drawing instead of texture uploads
+7. A translucency lighting volume, so particles are lit per pixel without looping over lights
+8. Turbulence from a baked noise lattice instead of noise evaluated per particle
+9. Sprite outlines fitted to their masks, so the GPU skips the empty pixels around each sprite
 
 ## Future Studies
 

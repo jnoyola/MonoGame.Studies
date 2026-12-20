@@ -92,6 +92,17 @@ public sealed class ProjectileEffect
 
     public void Initialize(ContentManager content) => Flame?.Initialize(content);
 
+    /// <summary>Back to as built: not launched, lights out, no impact (for reuse from a pool; the emitters are reset by their owner).</summary>
+    public void Reset()
+    {
+        InFlight = false;
+        Elapsed = 0f;
+        Start = Target = HeadPosition = Velocity = Direction = default;
+        _flightLight.Stop();
+        _impactLight.Stop();
+        _impact.Reset();
+    }
+
     /// <param name="launchSide">
     /// With a <see cref="ProjectileDefinition.Seek"/>: the unit direction, perpendicular to the line to the
     /// target, that the head sets off toward. Ignored by a straight flight.

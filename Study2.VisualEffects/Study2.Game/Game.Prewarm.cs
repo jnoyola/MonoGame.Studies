@@ -23,7 +23,7 @@ public partial class Game
     {
         var emitters = (ParticleEmitter[])_particleEmitters.Clone();
         var simulationTime = _simulationTime;
-        UpdateShownLists(everything: true);   // hidden effects too: their first draws would otherwise set up state mid-game
+        RebuildLiveLists(everything: true);   // every pooled instance: their first draws would otherwise set up state mid-game
 
         for (short id = 0; id < _nextEmitterId; ++id)
         {
@@ -65,7 +65,7 @@ public partial class Game
         for (short id = 0; id < _nextEmitterId; ++id)
             _emitterRandom[id] = EmitterRandom(id);   // as registered: prewarming draws nothing for real
         _simulationTime = simulationTime;
-        UpdateShownLists();
+        RebuildLiveLists();
     }
 
     /// <summary>Prepares a frame and draws it at once, as the two threads would a frame apart.</summary>

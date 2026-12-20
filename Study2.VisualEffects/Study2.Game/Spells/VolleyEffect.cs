@@ -82,6 +82,17 @@ public sealed class VolleyEffect
             bolt.Initialize(content);
     }
 
+    /// <summary>Back to as built: nothing launched (for reuse from a pool; the emitters are reset by their owner).</summary>
+    public void Reset()
+    {
+        foreach (var bolt in _bolts)
+            bolt.Reset();
+        _elapsed = 0f;
+        _launched = _bolts.Length;
+        _targetCount = 0;
+        _trailsHeld = false;
+    }
+
     /// <summary>Starts the volley at one target: the first bolt now, the rest one <see cref="VolleyDefinition.Interval"/> apart.</summary>
     /// <param name="seed">Picks the bolts' variations (a seeking flight's wander): the same seed flies the same volley.</param>
     public void Fire(Vector3 start, Vector3 target, int seed = 0) => Fire(start, new ReadOnlySpan<Vector3>(in target), seed);
