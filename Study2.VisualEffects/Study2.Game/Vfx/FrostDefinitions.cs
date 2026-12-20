@@ -216,7 +216,7 @@ public static class FrostDefinitions
         LifetimeRandomness = 0.2f,
         EmissionRate = 0,
         SortOrder = 4,
-        SingleLayer = true,                                         // translucent: one layer per pixel
+        TranslucentMesh = true,                                     // translucent; convex, so no single layer
         OrientationMode = ParticleOrientationMode.CameraFacing,
         Color = Color.White,
     }, alpha: 215), Count: count, Delay: delay);

@@ -9,8 +9,9 @@ namespace Study2.Game;
 /// the distance to the centre of its particles' bounds, and its emitters draw in their
 /// <see cref="ParticleEmitter.SortOrder"/> within it, as Unity sorts transparent renderers and Unreal
 /// sorts translucent primitives, with Niagara's Sort Order Hint inside a system. The ordered draws are
-/// then merged into runs, as Unity batches only adjacent transparent draws: consecutive draws of one template (see Game.Batches.cs) become one draw. Opaque
-/// meshes (depth-tested) and distortion (additive) don't depend on order and keep one run per template.
+/// then merged into runs, one draw per run: consecutive draws of one batch (see Game.Batches.cs) draw
+/// together, as Unity batches adjacent transparent draws. Opaque meshes (depth-tested) and distortion (additive) don't depend on order and keep one run per
+/// template.
 /// No per-frame allocation.
 /// </summary>
 public partial class Game
@@ -48,8 +49,9 @@ public partial class Game
     private readonly short[] _emitterRun = new short[MaxEmitters];
     private readonly RunPass[] _batchPass = new RunPass[MaxEmitters];
 
-    /// <summary>Translucent particle draws this frame (runs), for the HUD.</summary>
-    public int TranslucentRuns { get; private set; }
+    /// <summary>Translucent particle draws (runs) in the frame drawn, for the HUD.</summary>
+    public int TranslucentRuns => _drawPacket.TranslucentRuns;
+    private int _translucentRuns;
 
     /// <summary>The instance a newly registered emitter belongs to: the effect being registered, or its own.</summary>
     private int AssignInstance(short id)
@@ -89,11 +91,12 @@ public partial class Game
         }
     }
 
-    /// <summary>Starts each shown emitter's bounds empty for this frame.</summary>
+    /// <summary>Starts each shown emitter's bounds empty for this frame (hidden ones' are stale: check <see cref="_emitterShown"/> first).</summary>
     private void ResetEmitterBounds()
     {
-        for (int id = 0; id < _nextEmitterId; ++id)
+        for (int k = 0; k < _tickedEmitterCount; ++k)
         {
+            var id = _tickedEmitters[k];
             _emitterMin[id] = new Vector3(float.MaxValue);
             _emitterMax[id] = new Vector3(float.MinValue);
         }
@@ -111,10 +114,11 @@ public partial class Game
     /// <summary>Ribbon emitters' bounds: each live strip's ends (and the emitter, while a strip is attached).</summary>
     private void AddRibbonBounds()
     {
-        for (short id = 0; id < _nextEmitterId; ++id)
+        for (int k = 0; k < _tickedEmitterCount; ++k)
         {
+            var id = _tickedEmitters[k];
             ref readonly var emitter = ref _particleEmitters[id];
-            if (emitter.Ribbon is not { } ribbon || !emitter.IsActive)
+            if (emitter.Ribbon is not { } ribbon || !_emitterShown[id])
                 continue;
             var firstStrip = _emitterFirstStrip[id];
             for (int i = 0; i < ribbon.Strips; ++i)
@@ -124,12 +128,9 @@ public partial class Game
                 if (count == 0)
                     continue;
                 var start = _stripStart[strip];
-                var capacity = _stripCapacity[strip];
                 var tail = _stripTail[strip];
-                ref readonly var oldest = ref _ribbonPoints[start + tail];
-                ref readonly var newest = ref _ribbonPoints[start + (tail + count - 1) % capacity];
-                AddToBounds(id, oldest.Position);
-                AddToBounds(id, newest.Position);
+                AddToBounds(id, _ribbonPoints[start + tail].Position);
+                AddToBounds(id, _ribbonPoints[start + (tail + count - 1) % _stripCapacity[strip]].Position);
                 if (_stripAttached[strip])
                     AddToBounds(id, emitter.Position);
             }
@@ -166,7 +167,7 @@ public partial class Game
             for (int k = _batchEmitterStart[batch]; k < _batchEmitterStart[batch + 1]; ++k)
             {
                 var id = _batchEmitters[k];
-                if (!_particleEmitters[id].IsActive)
+                if (!_emitterShown[id])
                     continue;
                 _runEmitters[runEmitters++] = id;
                 _emitterRun[id] = run;
@@ -174,12 +175,14 @@ public partial class Game
             if (runEmitters > _runEmitterStart[run])
                 ++_runCount;
         }
-        TranslucentRuns = 0;
+        _translucentRuns = 0;
 
         // The instances with translucent draws, far to near by their bounds' centres.
         var instances = 0;
         for (int instance = 0; instance < _instanceCount; ++instance)
         {
+            if (!_instanceShown[instance])
+                continue;
             var min = new Vector3(float.MaxValue);
             var max = new Vector3(float.MinValue);
             for (int k = _instanceEmitterStart[instance]; k < _instanceEmitterStart[instance + 1]; ++k)
@@ -210,25 +213,32 @@ public partial class Game
             }
         }
 
-        // Runs: consecutive draws of one batch merge.
+        // Runs: consecutive draws of one batch draw as one (their sprites interleaved by depth).
         for (int i = 0; i < items; ++i)
         {
             var id = _itemEmitter[i];
             var batch = _emitterBatch[id];
-            if (_runCount == 0 || _runPass[_runCount - 1] != RunPass.Translucent || _runBatch[_runCount - 1] != batch)
+            if (i == 0 || _emitterBatch[_itemEmitter[i - 1]] != batch)
             {
+                _runEmitterStart[_runCount] = runEmitters;
                 _runBatch[_runCount] = batch;
                 _runPass[_runCount] = RunPass.Translucent;
-                _runEmitterStart[_runCount] = runEmitters;
                 ++_runCount;
-                ++TranslucentRuns;
+                ++_translucentRuns;
             }
             _runEmitters[runEmitters++] = id;
             _emitterRun[id] = (short)(_runCount - 1);
         }
         _runEmitterStart[_runCount] = runEmitters;
+
+        // The order, for the render thread.
+        var packet = _preparePacket;
+        packet.RunCount = _runCount;
+        Array.Copy(_runPass, packet.RunPass, _runCount);
+        Array.Copy(_runBatch, packet.RunBatch, _runCount);
+        packet.TranslucentRuns = _translucentRuns;
     }
 
     private bool IsTranslucentDraw(short id) =>
-        _batchPass[_emitterBatch[id]] == RunPass.Translucent && _particleEmitters[id].IsActive && HasBounds(id);
+        _batchPass[_emitterBatch[id]] == RunPass.Translucent && _emitterShown[id] && HasBounds(id);
 }

@@ -14,7 +14,8 @@ public struct ParticleVertex : IVertexType
         new VertexElement(40, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 4),
         new VertexElement(44, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 5),
         new VertexElement(60, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 6),
-        new VertexElement(64, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 7)
+        new VertexElement(64, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 7),
+        new VertexElement(76, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 8)
     );
 
     /// <summary> The layout of this vertex data, compatible with the default MonoGame SkinnedEffect. </summary>
@@ -46,4 +47,11 @@ public struct ParticleVertex : IVertexType
 
     /// <summary> The particle's emitter's position: the centre for lit volume normals (instances of one template share a draw). </summary>
     public Vector3 VolumeCenter;
+
+    /// <summary>
+    /// x = the particle's material (its batch's row of the material table, Game.Materials.cs); then what
+    /// the vertex stage needs and can't read from the table: y = its orientation mode, z = its first
+    /// outline (SpriteCutouts), w = how many outlines (mask cells) it picks from.
+    /// </summary>
+    public Vector4 Material;
 }

@@ -18,17 +18,30 @@ alternative.
 
 ### Opaque meshes in the opaque pass
 - **What:** Opaque mesh particles draw with the scene's other opaque geometry, after the logs and before
-  every translucent effect, writing depth. Translucent or emissive meshes (ice) draw in the translucent
-  order with the other particles, using stage 2.1's single-layer stencil so overlapping shards and their
-  back faces blend only once.
+  every translucent effect, writing depth. Translucent (`TranslucentMesh`) or emissive meshes draw in
+  the translucent order with the other particles.
 - **Why:** Opaque rocks then hide the dust and sparks behind them and need no sorting. Translucent ice
-  needs the blended pass, and blending once keeps it reading as one clear crystal instead of darkening
-  where shards overlap.
+  needs the blended pass.
 - **Precedent:** In every engine a mesh particle's material decides its pass: an opaque material renders
-  in Unreal's base pass or Unity's opaque queue, a translucent one in the sorted translucency pass. The
-  stencil is the 2.1 technique (see that stage's design doc). The common alternative for translucent
-  meshes is a depth pre-pass so only the front surface shades (Unity's depth-write option on transparent
-  materials).
+  in Unreal's base pass or Unity's opaque queue, a translucent one in the sorted translucency pass.
+
+### Translucent meshes: front faces after a depth prepass
+- **What:** A `TranslucentMesh` emitter (the frost spikes) culls back faces and draws twice: first into
+  depth only, then its colour where it is the nearest surface (depth test less-or-equal, no write). Its
+  instances stay grouped by mesh variant, unsorted. Concave or self-overlapping translucent meshes use
+  the single-layer stencil instead (stage 2.1), which keeps one fragment per pixel within the mesh too.
+- **Why:** A convex mesh with its back faces culled shows one surface per pixel, so only overlaps
+  between meshes need resolving. Unsorted instances got that wrong: whichever spike drew first claimed
+  the pixel, so a far spike could cover a near one. The prepass puts the nearest in front in any draw
+  order, across emitters too, and keeps the per-variant instanced draws. The stencil gave each emitter
+  its own state change and draw. The meshes' depth hides particles drawn after them and behind them;
+  at the ice's opacity (0.84) that reads correctly.
+- **Precedent:** Unity HDRP's Transparent Depth Prepass on transparent materials; back-face culling is
+  the default for translucent materials in Unreal and Unity. The standard alternative, sorting the
+  instances back to front (Niagara's and Unity's mesh sort modes), would split each variant's instanced
+  draw.
+- **Culling convention:** MonoGame's front faces are clockwise, as XNA's, so back faces are culled with
+  `CullCounterClockwise`. The single-layer mesh path had culled clockwise, which kept only the back faces.
 
 ### Orientation and pivot
 - **What:** A mesh either tumbles (a random axis, spun by `RotationSpeed`) or aligns its long axis with
@@ -204,6 +217,19 @@ alternative.
 - **Precedent:** Unity VFX Graph's particle index in strip and Niagara's normalized ribbon link order,
   used to drive per-particle forces along a ribbon.
 
+### Turbulence that moves the ribbon together
+- **What:** A ribbon's turbulence is gentler and broader than a puff's (the smoke trails use strength 6
+  at frequency 0.25, where puffs use 8 at 0.4), so neighbouring points move nearly together. Across its
+  width the band keeps the side it had at the sample before, rather than flipping when the tangent turns
+  through the view direction.
+- **Why:** With fine, strong turbulence one point overtook the next, the band folded over itself and
+  showed as a dark, twisted sliver, worst seen from above. Broad turbulence keeps the points in order.
+  Keeping the side continuous makes a ribbon that curls edge-on narrow there instead of turning inside
+  out.
+- **Precedent:** Ribbon noise sampled smoothly along the length (Niagara curl noise on ribbon particles,
+  Unity VFX Graph strips); a twist-free frame along a curve (parallel transport, as trail and ribbon
+  renderers keep their sides: Unity Trail Renderer's View alignment, Niagara's ribbon facing).
+
 ### Restarting mid-frame
 - **What:** Whatever drives an emitter sets `Restarted` when the emitter starts again at `LastPosition`
   part-way through a frame and has already moved on, such as a bolt launched mid-frame. The ribbon ends
@@ -364,6 +390,7 @@ alternative.
 ## Sources
 - [Niagara Mesh Renderer reference](https://dev.epicgames.com/documentation/en-us/unreal-engine/render-module-reference-for-niagara-effects-in-unreal-engine)
 - [Unity Particle System: Renderer module (Mesh render mode, alignment, pivot)](https://docs.unity3d.com/Manual/PartSysRendererModule.html)
+- [Unity HDRP: Lit shader, transparency inputs (Transparent Depth Prepass)](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@latest/index.html?subfolder=/manual/Lit-Shader.html)
 - [Unity Particle System: Collision module](https://docs.unity3d.com/Manual/PartSysCollisionModule.html)
 - [Unity ShaderLab: Offset command](https://docs.unity3d.com/Manual/SL-Offset.html)
 - [Godot 4: Using decals](https://docs.godotengine.org/en/stable/tutorials/3d/using_decals.html)
@@ -374,6 +401,7 @@ alternative.
 - [Unreal Engine: Decal materials and DecalLifetimeOpacity](https://dev.epicgames.com/documentation/en-us/unreal-engine/decal-actors-in-unreal-engine)
 - [Unity Trail Renderer](https://docs.unity3d.com/Manual/class-TrailRenderer.html)
 - [Parameterization and applications of Catmull-Rom curves (Yuksel, Schaefer and Keyser, 2011)](https://www.cemyuksel.com/research/catmullrom_param/)
+- Andrew J. Hanson and Hui Ma, "Parallel Transport Approach to Curve Framing" (Indiana University, 1995)
 - [Unity standard particle shaders: blend modes](https://docs.unity3d.com/Manual/StandardParticleShaders.html)
 - [Steering Behaviors For Autonomous Characters (Reynolds, GDC 1999)](https://www.red3d.com/cwr/steer/gdc99/)
 - [Fix Your Timestep! (Fiedler, 2004)](https://gafferongames.com/post/fix_your_timestep/)

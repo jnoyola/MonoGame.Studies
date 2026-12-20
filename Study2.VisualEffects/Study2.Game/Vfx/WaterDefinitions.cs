@@ -88,7 +88,6 @@ public static class WaterDefinitions
                 SizeRandomness = new Vector2(0.2f, 0.05f),
                 Color = new Color(168, 212, 240, 235),   // flat tone: bands on small pieces read as cartoon outlines
                 EdgeHardness = 0.85f,
-                SingleLayer = true,
                 Lifetime = 1.2f,
                 EmissionRate = 0,
                 SortOrder = 4,
@@ -134,7 +133,6 @@ public static class WaterDefinitions
                 SizeRandomness = new Vector2(0.2f, 0.05f),
                 Color = new Color(168, 212, 240, 235),   // flat tone: bands on small pieces read as cartoon outlines
                 EdgeHardness = 0.85f,
-                SingleLayer = true,
                 Lifetime = 0.6f,
                 EmissionRate = 0,
                 SortOrder = 2,

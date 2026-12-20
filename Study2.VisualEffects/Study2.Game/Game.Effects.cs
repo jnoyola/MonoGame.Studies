@@ -56,6 +56,9 @@ public partial class Game
 
 
     private EffectSlot[] _slots = [];
+    // The shown slots, for the per-frame loops (UpdateShownLists).
+    private EffectSlot[] _shownSlots = [];
+    private int _shownSlotCount;
     private int _showcaseSlotCount;
     private ProjectileEffect _showcaseToonFireball = null!;
     private ProjectileEffect _showcasePyroFireball = null!;
@@ -165,17 +168,46 @@ public partial class Game
         ApplyEffectSettings();
     }
 
+    /// <summary>
+    /// Lists the shown slots and the emitters of shown effects for the per-frame loops, so effects that are
+    /// placed but hidden cost no per-frame work, however many there are: as engines tick only active
+    /// systems (Niagara doesn't tick inactive systems; Unity doesn't update particle systems that aren't
+    /// playing). Hidden effects' particles finish their lives unseen. On a key press only.
+    /// <paramref name="everything"/>: every effect, as if all were shown (load-time prewarming).
+    /// </summary>
+    private void UpdateShownLists(bool everything = false)
+    {
+        if (_shownSlots.Length != _slots.Length)
+            _shownSlots = new EffectSlot[_slots.Length];
+        _shownSlotCount = 0;
+        Array.Fill(_instanceShown, true, 0, _instanceCount);   // emitters outside any slot always tick
+        foreach (var slot in _slots)
+        {
+            var shown = everything || slot.Shown;
+            if (slot.Instance >= 0)
+                _instanceShown[slot.Instance] = shown;
+            if (shown)
+                _shownSlots[_shownSlotCount++] = slot;
+        }
+        _tickedEmitterCount = 0;
+        for (short id = 0; id < _nextEmitterId; ++id)
+            if (_instanceShown[_emitterInstance[id]])
+                _tickedEmitters[_tickedEmitterCount++] = id;
+    }
+
     /// <summary>Shows the showcase or the crowd at the chosen size, playing the chosen kinds; on a key press only.</summary>
     private void ApplyEffectSettings()
     {
         var crowd = CrowdSize;
         for (int i = 0; i < _slots.Length; ++i)
             _slots[i].Show(i < _showcaseSlotCount ? crowd == 0 : i - _showcaseSlotCount < crowd, _soloEffect);
-        _targetMarkers.Count = crowd == 0 ? _targetMarkers.Capacity : 0;   // the crowd's strikes hit open ground
+        UpdateShownLists();
+        _targetMarkerCount = crowd == 0 ? _targetMarkers.Capacity : 0;   // the crowd's strikes hit open ground
         if (crowd > 0)
             FrameCrowd();
         Window.Title = $"Study 2: {EffectCount} effects, " + (_soloEffect == ShowcaseEffect.All ? "all kinds" : $"{_soloEffect} alone")
-            + (Deferred ? ", deferred lighting" : ", forward lighting");
+            + (Deferred ? ", deferred lighting" : ", forward lighting")
+            + (UseGameThread ? ", game thread" : ", one thread");
     }
 
     /// <summary>
@@ -269,7 +301,7 @@ public partial class Game
 
     /// <summary>
     /// One effect placed in the scene, fired on the shared cycle at its own phase. The phases run in a
-    /// fixed order each frame (fire, update; after the particles, late update, lights, decals, drawing),
+    /// fixed order each frame (fire, update; after the particles, late update, lights, decals, flames),
     /// so the showcase plays exactly as it did before slots.
     /// </summary>
     private abstract class EffectSlot(ShowcaseEffect kind, Vector3 ground, float phase)
@@ -282,6 +314,9 @@ public partial class Game
         public Vector3 Ground { get; } = ground;
 
         public bool Shown { get; private set; }
+
+        /// <summary>The effect instance its emitters belong to (Game.DrawOrder.cs); -1 until registered.</summary>
+        public int Instance { get; set; } = -1;
 
         /// <summary>Whether it fires: shown, and its kind is playing.</summary>
         protected bool Plays { get; private set; }
@@ -311,12 +346,13 @@ public partial class Game
 
         protected virtual void OnShow() { }
         protected virtual void Trigger() { }
-        public virtual void Initialize(ContentManager content, FireEffect2 fireEffect) { }
+        public virtual void Initialize(ContentManager content) { }
         public virtual void Update(float deltaTime) { }
         public virtual void LateUpdate(float deltaTime) { }
         public virtual void AddLights(PointLightList lights) { }
         public virtual void AddDecals(DecalList decals) { }
-        public virtual void DrawFire(Vector3 cameraPosition, Matrix view, Matrix projection) { }
+        /// <summary>Records this frame's flame-shader quads for the render thread.</summary>
+        public virtual void AddFlames(FlameList flames, Vector3 cameraPosition, Matrix view) { }
     }
 
     /// <summary>A campfire on its logs: the toon flame shader with embers and smoke, or the incandescent particle fire.</summary>
@@ -335,7 +371,7 @@ public partial class Game
                 // The flame is the mask-driven flame shader, like the fireball's head. The packed mask is
                 // the original grayscale mask inverted into R (G = B = 0), and HeatTurbulence 1 with no
                 // warp gives exactly the original banding.
-                _flame = new BillboardFlameComponent2(game._quad)
+                _flame = new BillboardFlameComponent2()
                 {
                     MaskAsset = "Masks/campfire_mask",
                     Position = ground + new Vector3(0, 0.15f, 0),
@@ -364,7 +400,7 @@ public partial class Game
                 _host.Emitter(id).IsActive = Plays;
         }
 
-        public override void Initialize(ContentManager content, FireEffect2 fireEffect) => _flame?.Initialize(content, fireEffect);
+        public override void Initialize(ContentManager content) => _flame?.Initialize(content);
 
         public override void LateUpdate(float deltaTime)
         {
@@ -378,10 +414,10 @@ public partial class Game
                 _light.AddTo(lights);
         }
 
-        public override void DrawFire(Vector3 cameraPosition, Matrix view, Matrix projection)
+        public override void AddFlames(FlameList flames, Vector3 cameraPosition, Matrix view)
         {
             if (Plays)
-                _flame?.Draw(cameraPosition, view, projection);
+                _flame?.Record(flames, cameraPosition, view);
         }
 
         private static short[] Register(Game game, ParticleEmitter[] emitters)
@@ -397,15 +433,15 @@ public partial class Game
     private sealed class ProjectileSlot(Game game, ShowcaseEffect kind, ProjectileDefinition definition, Vector3 start, Vector3 target, float phase)
         : EffectSlot(kind, target - Vector3.Up, phase)
     {
-        public ProjectileEffect Effect { get; } = new(definition, game, game._quad);
+        public ProjectileEffect Effect { get; } = new(definition, game);
 
         protected override float TriggerTime => FireballLaunchTime;
         protected override void Trigger() => Effect.Launch(start, target);
-        public override void Initialize(ContentManager content, FireEffect2 fireEffect) => Effect.Initialize(content, fireEffect);
+        public override void Initialize(ContentManager content) => Effect.Initialize(content);
         public override void Update(float deltaTime) => Effect.Update(deltaTime);
         public override void AddLights(PointLightList lights) => Effect.AddLights(lights);
         public override void AddDecals(DecalList decals) => Effect.AddDecals(decals);
-        public override void DrawFire(Vector3 cameraPosition, Matrix view, Matrix projection) => Effect.Draw(cameraPosition, view, projection);
+        public override void AddFlames(FlameList flames, Vector3 cameraPosition, Matrix view) => Effect.AddFlames(flames, cameraPosition, view);
     }
 
     /// <summary>A one-shot burst in place: the geyser, the blink, the slam and the nova.</summary>
@@ -424,12 +460,12 @@ public partial class Game
     private sealed class VolleySlot(Game game, Vector3 start, Vector3[] targets, float phase, int seed)
         : EffectSlot(ShowcaseEffect.MagicMissile, new Vector3(start.X, 0f, start.Z), phase)
     {
-        private readonly VolleyEffect _effect = new(MagicMissileDefinitions.MagicMissile(), game, game._quad);
+        private readonly VolleyEffect _effect = new(MagicMissileDefinitions.MagicMissile(), game);
         private int _seed = seed;   // each cast hunts differently, as in play; replays stay identical
 
         protected override float TriggerTime => MagicMissileFireTime;
         protected override void Trigger() => _effect.Fire(start, targets, _seed++);
-        public override void Initialize(ContentManager content, FireEffect2 fireEffect) => _effect.Initialize(content, fireEffect);
+        public override void Initialize(ContentManager content) => _effect.Initialize(content);
         public override void Update(float deltaTime) => _effect.Update(deltaTime);
         public override void AddLights(PointLightList lights) => _effect.AddLights(lights);
     }

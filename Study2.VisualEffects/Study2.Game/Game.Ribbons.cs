@@ -13,10 +13,10 @@ namespace Study2.Game;
 /// </summary>
 public partial class Game
 {
-    // Reserved when ribbon emitters register: the showcase's ten effects take 42 strips and 5,280 points,
-    // so the showcase and a crowd of 1000 take about 4,250 strips and 534,000 points.
-    private const int MaxRibbonStrips = 4608;
-    private const int MaxRibbonPoints = 540_000;
+    // Reserved when ribbon emitters register: the showcase's ten effects take 46 strips and 5,568 points,
+    // so the showcase and a crowd of 1000 take about 4,650 strips and 563,000 points.
+    private const int MaxRibbonStrips = 4864;
+    private const int MaxRibbonPoints = 572_000;
     /// <summary>Points of one strip after curve subdivision.</summary>
     private const int MaxRibbonSamples = 2048;
     /// <summary>Vertices every ribbon can draw in a frame (two per sample, two more joining strips): one upload.</summary>
@@ -89,10 +89,6 @@ public partial class Game
     private readonly bool[] _ribbonWorkJoins = new bool[MaxRibbonStrips];
     private int _ribbonWorkCount;
 
-    private readonly RibbonVertex[] _ribbonVertices = new RibbonVertex[MaxRibbonVertices];
-    // Each ribbon batch's range of the frame's one ribbon upload: all its emitters' strips as one strip.
-    private readonly int[] _runRibbonStart = new int[MaxRuns];
-    private readonly int[] _runRibbonCount = new int[MaxRuns];
     private DynamicVertexBuffer? _ribbonVertexBuffer;
     private EffectTechnique? _ribbonTechnique;
 
@@ -314,28 +310,30 @@ public partial class Game
     }
 
     /// <summary>
-    /// Builds every ribbon run's strips into one array and uploads it once, discarding the last frame's.
-    /// A run's strips (its instances of a ribbon template) are joined into one triangle strip by
-    /// repeating the vertex on either side of each join: the two triangles across it have no area, so
-    /// the run is one draw (ribbons don't cull, so the winding flip doesn't matter).
+    /// Builds every ribbon run's strips into the render packet's one array, for one upload; each run's
+    /// range of it is all its emitters' strips as one strip. A run's strips (its instances of a ribbon
+    /// template) are joined into one triangle strip by repeating the vertex on either side of each join:
+    /// the two triangles across it have no area, so the run is one draw (ribbons don't cull, so the winding
+    /// flip doesn't matter).
     /// </summary>
     private void BuildRibbonRuns()
     {
+        var packet = _preparePacket;
         // Lay out every strip's vertices first (their counts are known before building), so the strips
         // can then be built in parallel, each into its own range.
         var total = 0;
         _ribbonWorkCount = 0;
         for (int run = 0; run < _runCount; ++run)
         {
-            _runRibbonStart[run] = total;
-            _runRibbonCount[run] = 0;
+            packet.RunRibbonStart[run] = total;
+            packet.RunRibbonCount[run] = 0;
             if (_particleEmitters[_batchFirstEmitter[_runBatch[run]]].Ribbon is null)
                 continue;
             for (int k = _runEmitterStart[run]; k < _runEmitterStart[run + 1]; ++k)
             {
                 var id = _runEmitters[k];
                 ref var emitter = ref _particleEmitters[id];
-                if (!emitter.IsActive)
+                if (!_emitterShown[id])
                     continue;
                 var ribbon = emitter.Ribbon!;
                 var firstStrip = _emitterFirstStrip[id];
@@ -344,7 +342,7 @@ public partial class Game
                     var strip = firstStrip + i;
                     if (_stripCount[strip] == 0)
                         continue;
-                    var joining = total > _runRibbonStart[run];
+                    var joining = total > packet.RunRibbonStart[run];
                     var start = joining ? total + 2 : total;
                     var vertices = RibbonVertexCount(strip, in emitter, ribbon, start);
                     if (vertices < 4)
@@ -357,23 +355,24 @@ public partial class Game
                     total = start + vertices;
                 }
             }
-            _runRibbonCount[run] = total - _runRibbonStart[run];
+            packet.RunRibbonCount[run] = total - packet.RunRibbonStart[run];
         }
+        packet.RibbonVertexCount = total;
         if (total == 0)
             return;
 
         var job = _buildRibbonsJob!;
         job.SliceSize = Math.Max(MinStripsPerBuildSlice, (_ribbonWorkCount + RibbonBuildSlices - 1) / RibbonBuildSlices);
         RunJob(job, _ribbonWorkCount);
+        var ribbonVertices = packet.RibbonVertices;
         for (int w = 0; w < _ribbonWorkCount; ++w)
         {
             if (!_ribbonWorkJoins[w])
                 continue;
             var start = _ribbonWorkStart[w];
-            _ribbonVertices[start - 2] = _ribbonVertices[start - 3];
-            _ribbonVertices[start - 1] = _ribbonVertices[start];
+            ribbonVertices[start - 2] = ribbonVertices[start - 3];
+            ribbonVertices[start - 1] = ribbonVertices[start];
         }
-        _ribbonVertexBuffer!.SetData(_ribbonVertices, 0, total, SetDataOptions.Discard);
     }
 
     /// <summary>Builds the strips of work items [start, end) with one slice's scratch.</summary>
@@ -402,19 +401,26 @@ public partial class Game
         return vertexBase + samples * 2 + 2 > MaxRibbonVertices ? 0 : samples * 2;
     }
 
-    /// <summary>Draws one ribbon run, in its turn among the translucent particles.</summary>
+    /// <summary>Draws one prepared ribbon run, in its turn among the translucent particles (render thread).</summary>
     private void DrawRibbonRun(int run, in ParticleEmitter emitter)
     {
-        var count = _runRibbonCount[run];
-        var batch = _runBatch[run];
+        var packet = _drawPacket;
+        var count = packet.RunRibbonCount[run];
         if (_particleEffect is null || _ribbonVertexBuffer is null || _ribbonTechnique is null || count < 4)
             return;
         var ribbon = emitter.Ribbon!;
-        var first = _batchFirstEmitter[batch];
+        var batch = packet.RunBatch[run];
         _particleEffect.CurrentTechnique = _ribbonTechnique;
-        var texture = ApplyEmitterParameters(first, in emitter);
-        if (texture)
+        // Its settings from the material table, as sprites; its mask is its own texture (it may wrap).
+        _particleParameters!.RibbonMaterial.SetValue((float)batch);
+        _particleParameters!.RibbonVolumeCenter.SetValue(new Vector3(packet.RunVolumeNormal[run].X, packet.RunVolumeNormal[run].Y, packet.RunVolumeNormal[run].Z));
+        if (_emitterTextures[_batchFirstEmitter[batch]] is { } texture)
+        {
+            _particleParameters!.ShapeTexture.SetValue(texture);
             GraphicsDevice.SamplerStates[0] = ribbon.UVMode == RibbonUVMode.TileByDistance ? SamplerState.LinearWrap : SamplerState.LinearClamp;
+        }
+        if (emitter.SingleLayer)
+            GraphicsDevice.DepthStencilState = NextSingleLayerStencil();
         _particleParameters!.Ribbon.SetValue(1f);
         GraphicsDevice.RasterizerState = RibbonRasterizer;   // the band faces the camera, but its winding follows the path
         GraphicsDevice.SetVertexBuffer(_ribbonVertexBuffer);
@@ -422,11 +428,12 @@ public partial class Game
         for (int p = 0; p < passes.Count; ++p)
         {
             passes[p].Apply();
-            GraphicsDevice.DrawPrimitives(PrimitiveType.TriangleStrip, _runRibbonStart[run], count - 2);
+            GraphicsDevice.DrawPrimitives(PrimitiveType.TriangleStrip, packet.RunRibbonStart[run], count - 2);
         }
         GraphicsDevice.RasterizerState = RasterizerState.CullCounterClockwise;
         _particleParameters!.Ribbon.SetValue(0f);
-        ResetEmitterParameters(first, in emitter, texture);
+        if (emitter.SingleLayer)
+            GraphicsDevice.DepthStencilState = DepthStencilState.DepthRead;
     }
 
     /// <summary>
@@ -513,6 +520,7 @@ public partial class Game
         var inverseLength = length > 0f ? 1f / length : 0f;
 
         var seed = _stripSeed[strip];
+        var vertices = _preparePacket.RibbonVertices;
         var heat = emitter.HeatBands || emitter.Incandescence > 0f;
         var scroll = ribbon.UVScroll * _simulationTime;
         var side = Vector3.Zero;
@@ -525,7 +533,15 @@ public partial class Game
                 tangent.Normalize();
             var across = Vector3.Cross(tangent, _cameraPosition - position);
             if (across.LengthSquared() > 1e-10f)
-                side = Vector3.Normalize(across);       // else: seen end-on, keep the previous side
+            {
+                // Kept on the same side as the sample before: where the ribbon curls so its tangent swings
+                // through the view direction, the cross product reverses and the band would turn over
+                // through itself (a twisted, inside-out lit sliver); kept continuous, it only narrows there
+                // as it turns edge-on. Cf. the twist-free sides of trail and ribbon renderers (Unity Trail
+                // Renderer's View alignment, Niagara's ribbon facing, parallel-transport frames).
+                var next = Vector3.Normalize(across);
+                side = k > 0 && Vector3.Dot(next, side) < 0f ? -next : next;
+            }                                           // else: seen end-on, keep the previous side
             var along = 1f - scratch.SampleAlong[k] * inverseLength;
             var age = scratch.SampleAge[k];
             var halfWidth = 0.5f * scratch.SampleWidth[k] * ribbon.WidthAlongStrip.Evaluate(along);
@@ -538,7 +554,7 @@ public partial class Game
             for (int edge = 0; edge < 2; ++edge, ++v)
             {
                 var sign = edge == 0 ? -1f : 1f;
-                ref var vertex = ref _ribbonVertices[v];
+                ref var vertex = ref vertices[v];
                 vertex.Position = position + side * (sign * halfWidth);
                 vertex.UV = new Vector2(u, sign);
                 vertex.Color = color;

@@ -51,9 +51,10 @@ public static class Noise
     /// Cf. Unreal's vector fields and Unity VFX Graph's Vector Field Force (tiling baked 3D vector
     /// grids); Perlin's reference noise likewise repeats its lattice (period 256).
     /// </summary>
-    // TODO(2.4): consider curl noise (Bridson 2007; Niagara Curl Noise Force): divergence-free, so no
-    // clumping. It could be baked into this same lattice (curl of the potential at each point), at no
-    // extra per-particle cost, with TurbulenceStrength rescaled (~0.4x). A/B the look before switching.
+    // TODO: if clumping becomes visible, consider curl noise (Bridson 2007; Niagara Curl Noise Force):
+    // divergence-free, so no clumping. Baked into this same lattice (curl of the potential at each point)
+    // it costs nothing extra per particle, with TurbulenceStrength rescaled (~0.4x). A look choice, not a
+    // performance one: A/B it before switching.
     public static Vector3 Field(Vector3 p)
     {
         var ix = MathF.Floor(p.X);

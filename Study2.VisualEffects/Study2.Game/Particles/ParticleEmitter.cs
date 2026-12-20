@@ -255,7 +255,10 @@ public struct ParticleEmitter
 
     /// <summary>
     /// Draw this emitter's particles as one flat layer: each pixel takes only one particle, so
-    /// overlaps don't stack alpha into darker knots. Uses the stencil buffer; best with hard edges.
+    /// overlaps don't stack alpha into darker knots. Uses the stencil buffer (one value per emitter, so
+    /// each is its own draw); best with hard edges. Also the rule for concave or self-overlapping
+    /// translucent meshes, which would otherwise show their own inner layers; convex ones use
+    /// <see cref="TranslucentMesh"/>.
     /// </summary>
     public bool SingleLayer;
 
@@ -361,6 +364,15 @@ public struct ParticleEmitter
     /// instead of as sprites; see <see cref="RibbonSettings"/>. Size.X is the ribbon's width.
     /// </summary>
     public RibbonSettings? Ribbon;
+
+    /// <summary>
+    /// Mesh particles: blend by the colour's alpha with the translucent particles instead of drawing
+    /// solid in the opaque pass. Front faces only, after a depth prepass, so only the nearest mesh
+    /// surface in each pixel is shaded and nearer meshes stay in front in any draw order; the meshes'
+    /// depth hides particles drawn after them behind it. For convex meshes (cf. a Translucent blend mode
+    /// in Unreal, a Transparent surface in Unity, with HDRP's Transparent Depth Prepass).
+    /// </summary>
+    public bool TranslucentMesh;
 
     /// <summary>How mesh particles are rotated; see <see cref="Particles.MeshOrientation"/>.</summary>
     public MeshOrientation MeshOrientation;

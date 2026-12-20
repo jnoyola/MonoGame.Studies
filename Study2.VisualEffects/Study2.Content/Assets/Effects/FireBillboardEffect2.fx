@@ -2,51 +2,66 @@
 // Banded billboard flame (HLSL port of a GLSL banded fire shader), driven by a packed RGB mask.
 // Used by the campfire and the projectile spells. The original grayscale-mask technique
 // (FireBillboardEffect.fx) is archived in git under the tag archive/grayscale-flame-shader.
+// Instanced (Study2.Game/Effects/FireEffect2.cs): each flame's transform and settings are a per-instance
+// vertex, handed to the pixel shader through interpolators (constant over the quad), so every flame with
+// one mask is one draw.
 
 #include "Macros.fxh"
 
 DECLARE_TEXTURE(MaskTexture, 0);
 
-cbuffer Parameters : register(b0)
-{
-    float4x4 World;
-    float4x4 ViewProjection;
-    float Time;
-    float STEPS;
-    float3 ColorBase;
-    float3 ColorScale;
-    float NoiseScaleX;
-    float NoiseScaleY;
-    float NoiseScaleT;
-    float NoiseScale1;
-    float NoiseScale2;
-    float2 WarpStrength;   // mask-lookup displacement per axis, in uv units. (0,0) = no warp
-    float WarpScale;       // spatial frequency of the warp field (1 = same stretch as the main noise)
-    float WarpSpeed;       // how fast the warp field flows (multiplied by Time)
-    float HeatTurbulence;  // how much noise-depth adds heat on top of the mask's G. Campfire 1.0, fireball 0.4
-    float HeatMix;         // ALTERNATIVE heat model: 0 = depth model (default), 1 = raw-noise model
-    float WarpRadial;      // ALTERNATIVE warp: radial ripple about the card centre (uv 0.5,0.5). 0 = off
-    float WarpSwirl;       // ALTERNATIVE warp: swirl (differential rotation) about the centre. 0 = off
-};
+float4x4 ViewProjection;
 
 struct VSInput
 {
-    float4 Position : POSITION0; // xy in plane
+    float4 Position : POSITION0;   // xy in plane, -0.5..0.5
+    // Per instance (FlameInstance): the world transform's columns 0..2, then the settings.
+    float4 World0 : TEXCOORD1;
+    float4 World1 : TEXCOORD2;
+    float4 World2 : TEXCOORD3;
+    float4 TimeStepsNoiseXY : TEXCOORD4;   // Time, STEPS, NoiseScaleX, NoiseScaleY
+    float4 ColorBaseNoiseT : TEXCOORD5;    // ColorBase, NoiseScaleT
+    float4 ColorScaleNoise1 : TEXCOORD6;   // ColorScale, NoiseScale1
+    float4 Warp : TEXCOORD7;               // WarpStrength, WarpScale, WarpSpeed
+    float4 Noise2HeatWarp : TEXCOORD8;     // NoiseScale2, HeatTurbulence, HeatMix, WarpRadial
+    float4 Swirl : TEXCOORD9;              // WarpSwirl, unused
 };
 
+// The settings, per flame (the meanings are those the per-flame uniforms had):
+//   Time, STEPS          the flame's clock and colour band count
+//   ColorBase/Scale      the HSV ramp
+//   NoiseScaleX/Y/T/1/2  the clip noise's stretch, speed and octave scales
+//   WarpStrength         mask-lookup displacement per axis, in uv units. (0,0) = no warp
+//   WarpScale            spatial frequency of the warp field (1 = same stretch as the main noise)
+//   WarpSpeed            how fast the warp field flows (multiplied by Time)
+//   HeatTurbulence       how much noise-depth adds heat on top of the mask's G. Campfire 1.0, fireball 0.4
+//   HeatMix              ALTERNATIVE heat model: 0 = depth model (default), 1 = raw-noise model
+//   WarpRadial           ALTERNATIVE warp: radial ripple about the card centre (uv 0.5,0.5). 0 = off
+//   WarpSwirl            ALTERNATIVE warp: swirl (differential rotation) about the centre. 0 = off
 struct VSOutput
 {
     float4 PositionPS : SV_POSITION;
-    float2 UV : TEXCOORD0;
+    float4 UVTimeSteps : TEXCOORD0;        // uv, Time, STEPS
+    float4 ColorBaseNoiseT : TEXCOORD1;
+    float4 ColorScaleNoise1 : TEXCOORD2;
+    float4 Warp : TEXCOORD3;
+    float4 NoiseXY2Heat : TEXCOORD4;       // NoiseScaleX, NoiseScaleY, NoiseScale2, HeatTurbulence
+    float4 HeatMixRadialSwirl : TEXCOORD5; // HeatMix, WarpRadial, WarpSwirl, unused
 };
 
 VSOutput VSBillboard(VSInput vin)
 {
     VSOutput vout;
-    float4 worldPos = mul(vin.Position, World);
+    float4 p = float4(vin.Position.xyz, 1.0);
+    float4 worldPos = float4(dot(p, vin.World0), dot(p, vin.World1), dot(p, vin.World2), 1.0);
     vout.PositionPS = mul(worldPos, ViewProjection);
     // Vertex positions are -0.5..0.5; map to 0..1 UV and flip vertically.
-    vout.UV = float2(0.5 + vin.Position.x, 0.5 - vin.Position.y);
+    vout.UVTimeSteps = float4(0.5 + vin.Position.x, 0.5 - vin.Position.y, vin.TimeStepsNoiseXY.xy);
+    vout.ColorBaseNoiseT = vin.ColorBaseNoiseT;
+    vout.ColorScaleNoise1 = vin.ColorScaleNoise1;
+    vout.Warp = vin.Warp;
+    vout.NoiseXY2Heat = float4(vin.TimeStepsNoiseXY.zw, vin.Noise2HeatWarp.xy);
+    vout.HeatMixRadialSwirl = float4(vin.Noise2HeatWarp.zw, vin.Swirl.x, 0.0);
     return vout;
 }
 
@@ -170,9 +185,9 @@ float3 hsv2rgb(float3 c)
     return c.z * lerp(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
 }
 
-float getNoise(float2 uv, float t)
+float getNoise(float2 uv, float t, float2 NoiseScaleXY, float NoiseScaleT, float NoiseScale1, float NoiseScale2)
 {
-    uv = uv * float2(NoiseScaleX, NoiseScaleY);
+    uv = uv * NoiseScaleXY;
     t = t * NoiseScaleT + 40.0; // Avoid weird stripes caused by discontinuities at low t values.
     float noise = snoise(float2(uv.x * NoiseScale1, uv.y * NoiseScale1 + t)) * 0.75;
     noise += snoise(float2(uv.x * NoiseScale2 + t, uv.y * NoiseScale2)) * 0.25;
@@ -221,7 +236,24 @@ float getNoise(float2 uv, float t)
 // Unset parameters read as 0, so with nothing set there is no warp and no turbulence.
 float4 PSFireBillboardHeat(VSOutput pin) : SV_Target
 {
-    float2 uv = pin.UV;
+    float2 uv = pin.UVTimeSteps.xy;
+    float Time = pin.UVTimeSteps.z;
+    float STEPS = pin.UVTimeSteps.w;
+    float3 ColorBase = pin.ColorBaseNoiseT.xyz;
+    float NoiseScaleT = pin.ColorBaseNoiseT.w;
+    float3 ColorScale = pin.ColorScaleNoise1.xyz;
+    float NoiseScale1 = pin.ColorScaleNoise1.w;
+    float2 WarpStrength = pin.Warp.xy;
+    float WarpScale = pin.Warp.z;
+    float WarpSpeed = pin.Warp.w;
+    float NoiseScaleX = pin.NoiseXY2Heat.x;
+    float NoiseScaleY = pin.NoiseXY2Heat.y;
+    float NoiseScale2 = pin.NoiseXY2Heat.z;
+    float HeatTurbulence = pin.NoiseXY2Heat.w;
+    float HeatMix = pin.HeatMixRadialSwirl.x;
+    float WarpRadial = pin.HeatMixRadialSwirl.y;
+    float WarpSwirl = pin.HeatMixRadialSwirl.z;
+
     float looseness = SAMPLE_TEXTURE(MaskTexture, uv).b;
 
     float tt = Time * WarpSpeed + 40.0;
@@ -247,7 +279,7 @@ float4 PSFireBillboardHeat(VSOutput pin) : SV_Target
     float3 m = SAMPLE_TEXTURE(MaskTexture, uv + looseness * disp).rgb;   // clip noise below stays at the unwarped uv
 
     float cutoff = 1.0 - m.r;
-    float noise = getNoise(uv, Time);
+    float noise = getNoise(uv, Time, float2(NoiseScaleX, NoiseScaleY), NoiseScaleT, NoiseScale1, NoiseScale2);
     clip(noise - cutoff);
 
     float depth = saturate((noise - cutoff) / max(1.0 - cutoff, 1e-4));

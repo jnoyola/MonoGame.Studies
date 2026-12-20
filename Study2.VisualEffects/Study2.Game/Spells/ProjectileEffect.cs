@@ -19,13 +19,13 @@ public sealed class ProjectileEffect
     private EffectLight _flightLight;
     private EffectLight _impactLight;
 
-    public ProjectileEffect(ProjectileDefinition definition, IParticleHost host, QuadMesh quad)
+    public ProjectileEffect(ProjectileDefinition definition, IParticleHost host)
     {
         Definition = definition;
         _host = host;
 
         if (definition.Flame is { } flame)
-            Flame = new BillboardFlameComponent2(quad)
+            Flame = new BillboardFlameComponent2()
             {
                 MaskAsset = flame.Mask,
                 Scale = flame.Scale,
@@ -90,7 +90,7 @@ public sealed class ProjectileEffect
     private Vector3 _seekHeading;
     private float _seekNoiseRow;         // the variant's row in the wander noise
 
-    public void Initialize(ContentManager content, FireEffect2 effect) => Flame?.Initialize(content, effect);
+    public void Initialize(ContentManager content) => Flame?.Initialize(content);
 
     /// <param name="launchSide">
     /// With a <see cref="ProjectileDefinition.Seek"/>: the unit direction, perpendicular to the line to the
@@ -213,10 +213,11 @@ public sealed class ProjectileEffect
         _impactLight.AddTo(lights);
     }
 
-    public void Draw(Vector3 cameraPosition, Matrix view, Matrix projection)
+    /// <summary>Records the head's flame while in flight, for the render thread.</summary>
+    public void AddFlames(FlameList flames, Vector3 cameraPosition, Matrix view)
     {
         if (InFlight)
-            Flame?.Draw(cameraPosition, view, projection);
+            Flame?.Record(flames, cameraPosition, view);
     }
 
     /// <summary>

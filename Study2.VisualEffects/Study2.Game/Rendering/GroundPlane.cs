@@ -25,7 +25,7 @@ public sealed class GroundPlane(float halfSize) : IDisposable
         });
     }
 
-    public void Draw(GraphicsDevice device, in SceneLighting lighting, PointLightList lights, DecalList decals, Vector3 cameraPosition, Matrix viewProjection)
+    public void Draw(GraphicsDevice device, in SceneLighting lighting, PointLightTextures lights, DecalTextures decals, Vector3 cameraPosition, Matrix viewProjection)
     {
         if (_effect is null || _vertices is null)
             return;

@@ -138,17 +138,20 @@ This study includes the following:
 <img src="./Docs/Images/study-2.4.png" width="600" />
 </p>
 
-Finally the showcase becomes a crowd: up to 1000 of its effects play at once, with about 70,000 particles,
-hundreds of point lights and decals, and thousands of translucent draws kept in back-to-front order. This
-stage measures where the frame goes and takes it apart piece by piece. Depending on hardware, these
-optimizations could cut the CPU time of a large crowd by more than half.
+Finally the showcase becomes a crowd: up to 1000 of its effects play at once, with about 50,000 particles,
+hundreds of point lights and decals, and every translucent draw kept in back-to-front order. This stage
+measures where the frame goes and takes it apart piece by piece. Depending on hardware, these
+optimizations could provide a 4x increase in performance for a crowd of 1000 effects.
 
 This study includes the following:
 1. A testbed for performance, playing the showcase's effects in crowds of 100 to 1000, with HUD toggles to compare forward and deferred lighting
 2. Batched draws by emitter template, one vertex upload per frame, and ribbons joined into one draw
-3. Particle simulation and vertex building as parallel jobs on our own worker threads, and a radix sort of particles
-4. Clustered forward lights and decals, with a deferred path to compare, and per-frame data written by drawing instead of texture uploads
-5. Turbulence from a baked noise lattice instead of noise evaluated per particle
+3. One material for all sprites, through a mask atlas and a table of material settings, so neighbouring sprites of different effects share a draw
+4. Particle simulation and vertex building as parallel jobs on our own worker threads, a radix sort of particles, and a game thread running a frame ahead of the render thread
+5. Clustered forward lights and decals, with a deferred path to compare, and per-frame data written by drawing instead of texture uploads
+6. A translucency lighting volume, so particles are lit per pixel without looping over lights
+7. Turbulence from a baked noise lattice instead of noise evaluated per particle
+8. Sprite outlines fitted to their masks, so the GPU skips the empty pixels around each sprite
 
 ## Future Studies
 

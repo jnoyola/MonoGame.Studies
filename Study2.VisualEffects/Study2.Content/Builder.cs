@@ -38,6 +38,7 @@ public class Builder : ContentBuilder
         content.Include("Effects/PostProcess.fx");
         content.Include("Effects/MeshParticle.fx");
         content.Include("Effects/DataWrite.fx");
+        content.Include("Effects/LightingVolume.fx");
         content.Include("Effects/DeferredLighting.fx");
 
         content.Include("Masks/fireball_mask.png");

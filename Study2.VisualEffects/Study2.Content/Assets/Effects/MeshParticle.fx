@@ -1,12 +1,14 @@
 // MeshParticle.fx
 // Instanced mesh particles (cf. Niagara Mesh Renderer, Unity Particle System "Mesh" render mode).
-// Geometry: positions only. Facet normals come from screen-space derivatives, so every mesh shades
+// Geometry: positions only, pulled from a constant array by corner and variant (ParticleMeshSet.cs). Facet normals come from screen-space derivatives, so every mesh shades
 // flat (low-poly look) regardless of how it was exported. Toon shading: N.L picks one of four
 // palette colours in stepped bands, the same banded language as the sprite particles.
 
 #include "Macros.fxh"
 #include "Lighting.fxh"
 #include "SceneDepth.fxh"
+
+#define MAX_MESH_POSITIONS 160   // ParticleMeshSet.MaxPositions
 
 cbuffer Parameters : register(b0)
 {
@@ -23,13 +25,18 @@ cbuffer Parameters : register(b0)
     float2 Transmission;    // lit only: x = forward scattering of the key, y = uniform ambient term
     float Reflectivity;     // lit only: Fresnel reflection of the sky (SkyColor), 0 = off
     float Emissive;         // > 0: additive light at this HDR intensity (blooms above 1)
+    float4 MeshPositions[MAX_MESH_POSITIONS];   // every variant's positions (xyz); 0 = the origin
     LIGHTING_PARAMETERS
 };
 #include "LightingFunctions.fxh"
 
 struct VSVertexInput
 {
-    float4 Position : POSITION0;
+    // This triangle corner's position number in each variant, four variants to an input.
+    float4 Variants0 : BLENDINDICES0;
+    float4 Variants1 : BLENDINDICES1;
+    float4 Variants2 : BLENDINDICES2;
+    float4 Variants3 : BLENDINDICES3;
 };
 
 struct VSInstanceInput
@@ -38,6 +45,7 @@ struct VSInstanceInput
     float4 Rotation : TEXCOORD1;   // unit quaternion (xyz, w)
     float3 Scale : TEXCOORD2;
     float4 Color : COLOR0;
+    float Variant : TEXCOORD3;
 };
 
 struct VSOutput
@@ -53,9 +61,17 @@ float3 Rotate(float4 q, float3 v)
     return v + q.w * t + cross(q.xyz, t);
 }
 
+// Vertex pulling: one draw covers every variant of the mesh set, each instance fetching its own variant's
+// corners (cf. Persson's merge-instancing, SIGGRAPH 2012; the array lookup is skinning's bone palette).
+// Positions sit in constants because MonoGame's OpenGL effect compiler rejects vertex texture samplers.
 VSOutput VSMeshParticle(VSVertexInput vin, VSInstanceInput inst)
 {
-    float3 world = inst.Position + Rotate(inst.Rotation, (vin.Position.xyz + Pivot) * inst.Scale);
+    float group = floor(inst.Variant * 0.25);
+    float4 four = group < 0.5 ? vin.Variants0 : group < 1.5 ? vin.Variants1 : group < 2.5 ? vin.Variants2 : vin.Variants3;
+    float lane = inst.Variant - group * 4.0;
+    float number = dot(four, float4(lane < 0.5, abs(lane - 1.0) < 0.5, abs(lane - 2.0) < 0.5, lane > 2.5));
+    float3 local = MeshPositions[(int)(number + 0.5)].xyz;
+    float3 world = inst.Position + Rotate(inst.Rotation, (local + Pivot) * inst.Scale);
     VSOutput vout;
     vout.PositionPS = mul(float4(world, 1.0), ViewProj);
     vout.WorldPos = world;

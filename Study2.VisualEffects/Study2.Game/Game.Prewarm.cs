@@ -16,12 +16,14 @@ public partial class Game
     /// frame and the first time each effect fires: JIT of the draw and particle paths, one-time type
     /// initialization, and GPU setup for the first draw of each shader permutation (cf. Unity's
     /// ShaderVariantCollection.WarmUp, Unreal's PSO precaching). Simulation is unaffected: the RNG,
-    /// emitters and particle pool are put back exactly as they were.
+    /// emitters and particle pool are put back exactly as they were. Runs on the render thread before the
+    /// game thread starts; the last frame, empty, is the one drawn until the game thread's first is ready.
     /// </summary>
     private void Prewarm()
     {
         var emitters = (ParticleEmitter[])_particleEmitters.Clone();
         var simulationTime = _simulationTime;
+        UpdateShownLists(everything: true);   // hidden effects too: their first draws would otherwise set up state mid-game
 
         for (short id = 0; id < _nextEmitterId; ++id)
         {
@@ -42,9 +44,9 @@ public partial class Game
         UpdateParticles(1f / 60f);
 
         UpdateCamera();
-        DrawScene();
+        PrewarmFrame();
         Deferred = true;   // and the deferred path's shaders and targets
-        DrawScene();
+        PrewarmFrame();
         Deferred = false;
 
         _activeParticleCount = 0;
@@ -58,10 +60,20 @@ public partial class Game
             _emitterActiveStrip[id] = -1;
             _emitterNextStrip[id] = 0;
         }
-        DrawScene();
+        PrewarmFrame();
         Array.Copy(emitters, _particleEmitters, emitters.Length);
         for (short id = 0; id < _nextEmitterId; ++id)
             _emitterRandom[id] = EmitterRandom(id);   // as registered: prewarming draws nothing for real
         _simulationTime = simulationTime;
+        UpdateShownLists();
+    }
+
+    /// <summary>Prepares a frame and draws it at once, as the two threads would a frame apart.</summary>
+    private void PrewarmFrame()
+    {
+        var pp = GraphicsDevice.PresentationParameters;
+        PrepareFrame(pp.BackBufferWidth, pp.BackBufferHeight);
+        (_drawPacket, _preparePacket) = (_preparePacket, _drawPacket);
+        DrawScene();
     }
 }

@@ -37,8 +37,8 @@ public sealed class PostProcessStack : IDisposable
     private VertexBuffer? _quad;
     private RenderTarget2D? _scene;
     // The opaque pass's distance from the camera (SceneDepth.fxh).
-    // TODO(2.4): check whether MonoGame can now sample the depth buffer, or copy it with a compute shader;
-    // if so, drop this extra target and its bandwidth (measure both).
+    // Kept: MonoGame can't sample its depth buffer, and writing this costs nothing measurable at 4K
+    // (DESIGN_performance.md). TODO: revisit when MonoGame can sample depth or run compute shaders.
     private RenderTarget2D? _sceneDepth;
     // The deferred path's G-buffer: albedo after decals (8-bit), and normals (half float: MonoGame's
     // 10:10:10:2 format, which Unreal's GBufferA uses, isn't a float target on DesktopGL).

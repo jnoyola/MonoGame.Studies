@@ -1,7 +1,8 @@
 // LitModel.fx
 // Vertex-coloured opaque models lit like the ground: the scene light, the point lights cast by effects and
 // decals (see Study2.Game/Rendering/LitModel.cs). Replaces BasicEffect, which has no point lights. Forward
-// (LitModel), or into the G-buffer for the deferred path (LitModelGBuffer).
+// (LitModel), or into the G-buffer for the deferred path (LitModelGBuffer). Instanced: each copy's world
+// transform is a per-instance vertex (the affine matrix's first three columns).
 
 #include "Macros.fxh"
 #include "Lighting.fxh"
@@ -11,7 +12,6 @@ LIGHTING_PARAMETERS
 #include "Decals.fxh"
 #include "SceneDepth.fxh"
 
-float4x4 World;      // uniform scale only: normals use its upper 3x3
 float4x4 ViewProj;
 float3 CameraPosition;
 
@@ -20,6 +20,10 @@ struct VSInput
     float4 Position : POSITION0;
     float3 Normal : NORMAL0;
     float4 Color : COLOR0;
+    // The copy's world transform, columns 0..2 (uniform scale only: normals use its upper 3x3).
+    float4 World0 : TEXCOORD5;
+    float4 World1 : TEXCOORD6;
+    float4 World2 : TEXCOORD7;
 };
 
 struct VSOutput
@@ -33,10 +37,11 @@ struct VSOutput
 VSOutput VSLitModel(VSInput vin)
 {
     VSOutput vout;
-    float4 world = mul(vin.Position, World);
+    float4 p = float4(vin.Position.xyz, 1.0);
+    float4 world = float4(dot(p, vin.World0), dot(p, vin.World1), dot(p, vin.World2), 1.0);
     vout.PositionPS = mul(world, ViewProj);
     vout.WorldPos = world.xyz;
-    vout.Normal = mul(vin.Normal, (float3x3)World);
+    vout.Normal = float3(dot(vin.Normal, vin.World0.xyz), dot(vin.Normal, vin.World1.xyz), dot(vin.Normal, vin.World2.xyz));
     vout.Color = vin.Color;
     return vout;
 }

@@ -7,16 +7,17 @@ namespace Study2.Game.Rendering;
 /// The view cut into clusters (screen tiles by depth slices) and, for one kind of item (lights, decals),
 /// the list of items whose bounding sphere touches each cluster, so a pixel evaluates only the items near
 /// it (clustered forward shading). Items are binned on the CPU each frame, then written to two float
-/// render targets the shaders read: each cluster's range, and the index lists four to a texel. Every kind
-/// shares the grid; each keeps its own lists. Olsson, Billeter and Assarsson, "Clustered Deferred and
+/// render targets the shaders read (<see cref="ClusterTargets"/>): each cluster's range, and the index lists
+/// four to a texel. Every kind shares the grid; each keeps its own lists. Olsson, Billeter and Assarsson, "Clustered Deferred and
 /// Forward Shading" (HPG 2012); CPU binning and 16 exponential slices as in Persson, "Practical Clustered
 /// Shading" (SIGGRAPH 2015, Avalanche), with Unity HDRP's 32-pixel tiles; separate lists per kind in one
 /// grid (lights, decals, probes) as in Sousa and Geffroy, "The Devil is in the Details" (SIGGRAPH 2016,
 /// id). A cluster over its limit drops entries, which shows as pieces of decals or light popping in and
 /// out, so tiles are small enough that a dense crowd at 720p stays under the limits. No per-frame
-/// allocation.
+/// allocation. The CPU half: binning touches no GPU resource, so a frame's bins are made on the game thread
+/// (one set per RenderPacket) while the render thread draws the last frame's.
 /// </summary>
-public sealed class ClusterBins(int maxPerCluster, int itemTextureWidth, string clusterTextureName, string indexTextureName) : IDisposable
+public sealed class ClusterBins(int maxPerCluster)
 {
     public const int TileSize = 32;
     public const int DepthSlices = 16;
@@ -27,7 +28,7 @@ public sealed class ClusterBins(int maxPerCluster, int itemTextureWidth, string 
 
     // The index lists, four indices to a texel, in a target this wide.
     public const int IndexTargetWidth = 1024;
-    private const int IndexTargetHeight = 64;
+    public const int IndexTargetHeight = 64;
     public const int MaxIndices = IndexTargetWidth * IndexTargetHeight * 4;
 
     /// <summary>Most clusters a frame writes: tiles of a 4K view.</summary>
@@ -43,20 +44,19 @@ public sealed class ClusterBins(int maxPerCluster, int itemTextureWidth, string 
     private int _tilesX, _tilesY;
     private Vector3 _eye;
     private Vector3 _forward;
-    private readonly float _sliceScale = DepthSlices / MathF.Log(SliceFar / SliceNear);
-    private RenderTarget2D? _clusterTarget;   // x first index, y count; column = screen tile, row = depth slice
-    private RenderTarget2D? _indexTarget;     // item indices, four to a texel, row by row
-    private GraphicsDevice? _device;
-    private int _clustersStart, _indicesStart, _end;
+    private static readonly float SliceScale = DepthSlices / MathF.Log(SliceFar / SliceNear);
 
     /// <summary>Entries dropped this frame: a cluster over its limit, or the index lists full.</summary>
     public int Overflow { get; private set; }
 
-    public void Initialize(GraphicsDevice device)
-    {
-        _device = device;
-        _indexTarget = DataTarget(device, IndexTargetWidth, IndexTargetHeight, SurfaceFormat.Vector4);
-    }
+    /// <summary>The grid binned for: screen tiles across and down.</summary>
+    public int TilesX => _tilesX;
+    public int TilesY => _tilesY;
+
+    /// <summary>The ranges of the staging <see cref="Write"/> queued: the clusters, then the index lists.</summary>
+    public int ClustersStart { get; private set; }
+    public int IndicesStart { get; private set; }
+    public int End { get; private set; }
 
     /// <summary>A float render target for data, kept between frames where it isn't rewritten.</summary>
     public static RenderTarget2D DataTarget(GraphicsDevice device, int width, int height, SurfaceFormat format) =>
@@ -69,7 +69,6 @@ public sealed class ClusterBins(int maxPerCluster, int itemTextureWidth, string 
     /// </summary>
     public void Bin(ReadOnlySpan<Vector4> spheres, Matrix view, Matrix projection, int width, int height)
     {
-        var device = _device ?? throw new InvalidOperationException("Initialize first.");
         var inverse = Matrix.Invert(view);
         _eye = inverse.Translation;
         _forward = inverse.Forward;
@@ -77,13 +76,11 @@ public sealed class ClusterBins(int maxPerCluster, int itemTextureWidth, string 
         var tilesY = (height + TileSize - 1) / TileSize;
         if (tilesX != _tilesX || tilesY != _tilesY)
         {
-            // A new view size (load or resize only): the grid and its target.
+            // A new view size (load or resize only): the grid (its target follows, ClusterTargets).
             _tilesX = tilesX;
             _tilesY = tilesY;
             _clusterCount = new int[tilesX * tilesY * DepthSlices];
             _clusterRange = new Vector2[_clusterCount.Length];
-            _clusterTarget?.Dispose();
-            _clusterTarget = DataTarget(device, tilesX * tilesY, DepthSlices, SurfaceFormat.Vector2);
         }
 
         var tiles = tilesX * tilesY;
@@ -134,30 +131,23 @@ public sealed class ClusterBins(int maxPerCluster, int itemTextureWidth, string 
     }
 
     /// <summary>Queues the clusters that list anything (the rest are cleared to empty) and the index lists.</summary>
-    public void Write(GpuDataWriter writer)
+    public void Write(GpuDataStaging writer)
     {
         var tiles = _tilesX * _tilesY;
-        _clustersStart = writer.QuadCount;
+        ClustersStart = writer.QuadCount;
         for (int c = 0; c < _clusterRange.Length; ++c)
         {
             if (_clusterRange[c].Y > 0f)
                 writer.Write(c % tiles, c / tiles, tiles, DepthSlices, new Vector4(_clusterRange[c], 0f, 0f));
         }
-        _indicesStart = writer.QuadCount;
+        IndicesStart = writer.QuadCount;
         for (int t = 0; t * 4 < _used; ++t)
         {
             var e = t * 4;
             var four = new Vector4(_indices[e], e + 1 < _used ? _indices[e + 1] : 0f, e + 2 < _used ? _indices[e + 2] : 0f, e + 3 < _used ? _indices[e + 3] : 0f);
             writer.Write(t % IndexTargetWidth, t / IndexTargetWidth, IndexTargetWidth, IndexTargetHeight, four);
         }
-        _end = writer.QuadCount;
-    }
-
-    /// <summary>Draws the queued clusters and index lists into their targets (after the writer's upload).</summary>
-    public void Draw(GpuDataWriter writer)
-    {
-        writer.Draw(_clusterTarget!, _clustersStart, _indicesStart, clear: true);
-        writer.Draw(_indexTarget!, _indicesStart, _end, clear: false);
+        End = writer.QuadCount;
     }
 
     /// <summary>
@@ -208,21 +198,61 @@ public sealed class ClusterBins(int maxPerCluster, int itemTextureWidth, string 
     }
 
     private int Slice(float viewDepth) =>
-        Math.Clamp((int)MathF.Floor(MathF.Log(MathF.Max(viewDepth, SliceNear) / SliceNear) * _sliceScale), 0, DepthSlices - 1);
+        Math.Clamp((int)MathF.Floor(MathF.Log(MathF.Max(viewDepth, SliceNear) / SliceNear) * SliceScale), 0, DepthSlices - 1);
 
-    /// <summary>Sets this kind's cluster textures and the shared grid on an effect that declares them.</summary>
-    public void Apply(Effect effect)
+    /// <summary>Sets the grid these bins were made for (tiles, slices, eye) on an effect that declares it.</summary>
+    public void ApplyGrid(Effect effect, int itemTextureWidth)
     {
-        if (_clusterTarget is null)
-            return;
-        effect.Parameters[clusterTextureName]?.SetValue(_clusterTarget);
-        effect.Parameters[indexTextureName]?.SetValue(_indexTarget);
         effect.Parameters["ClusterGrid"]?.SetValue(new Vector4(_tilesX, _tilesY, DepthSlices, TileSize));
         // Slice = log(depth) * x + y, clamped; z = 1 / the item texture's width; w = 1 / the index texture's width.
-        effect.Parameters["ClusterDepth"]?.SetValue(new Vector4(_sliceScale, -MathF.Log(SliceNear) * _sliceScale, 1f / itemTextureWidth, 1f / IndexTargetWidth));
+        effect.Parameters["ClusterDepth"]?.SetValue(new Vector4(SliceScale, -MathF.Log(SliceNear) * SliceScale, 1f / itemTextureWidth, 1f / IndexTargetWidth));
         effect.Parameters["ClusterTexel"]?.SetValue(new Vector2(1f / (_tilesX * _tilesY), 1f / IndexTargetHeight));
         effect.Parameters["ClusterEye"]?.SetValue(_eye);
         effect.Parameters["ClusterForward"]?.SetValue(_forward);
+    }
+}
+
+/// <summary>
+/// The GPU half of <see cref="ClusterBins"/>: the two render targets one kind of item's bins are drawn into
+/// (each cluster's range; the index lists), and setting them on effects. Render thread only.
+/// </summary>
+public sealed class ClusterTargets(int itemTextureWidth, string clusterTextureName, string indexTextureName) : IDisposable
+{
+    private RenderTarget2D? _clusterTarget;   // x first index, y count; column = screen tile, row = depth slice
+    private RenderTarget2D? _indexTarget;     // item indices, four to a texel, row by row
+    private GraphicsDevice? _device;
+    private ClusterBins? _bins;               // the bins last drawn
+
+    public void Initialize(GraphicsDevice device)
+    {
+        _device = device;
+        _indexTarget = ClusterBins.DataTarget(device, ClusterBins.IndexTargetWidth, ClusterBins.IndexTargetHeight, SurfaceFormat.Vector4);
+    }
+
+    /// <summary>Draws a frame's bins (queued by <see cref="ClusterBins.Write"/>, uploaded by the writer) into the targets.</summary>
+    public void Draw(GpuDataWriter writer, ClusterBins bins)
+    {
+        var device = _device ?? throw new InvalidOperationException("Initialize first.");
+        var width = bins.TilesX * bins.TilesY;
+        if (_clusterTarget is null || _clusterTarget.Width != width)
+        {
+            // A new view size (load or resize only).
+            _clusterTarget?.Dispose();
+            _clusterTarget = ClusterBins.DataTarget(device, width, ClusterBins.DepthSlices, SurfaceFormat.Vector2);
+        }
+        writer.Draw(_clusterTarget, bins.ClustersStart, bins.IndicesStart, clear: true);
+        writer.Draw(_indexTarget!, bins.IndicesStart, bins.End, clear: false);
+        _bins = bins;
+    }
+
+    /// <summary>Sets this kind's cluster textures and the grid of the bins last drawn on an effect that declares them.</summary>
+    public void Apply(Effect effect)
+    {
+        if (_clusterTarget is null || _bins is null)
+            return;
+        effect.Parameters[clusterTextureName]?.SetValue(_clusterTarget);
+        effect.Parameters[indexTextureName]?.SetValue(_indexTarget);
+        _bins.ApplyGrid(effect, itemTextureWidth);
     }
 
     public void Dispose()

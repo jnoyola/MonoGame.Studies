@@ -21,6 +21,14 @@ public partial class Game
     private readonly short[] _batchDrawOrder = new short[MaxEmitters];
     private short _batchCount;
 
+    /// <summary>
+    /// Each batch's render settings: its first emitter as registered, copied once all are registered, so the
+    /// render thread draws from these and never reads the live emitters the game thread is changing (the
+    /// fields <see cref="SameRendering"/> compares are fixed at registration). The per-frame part, the volume
+    /// normal's centre, goes through the render packet.
+    /// </summary>
+    private readonly ParticleEmitter[] _batchRenderSettings = new ParticleEmitter[MaxEmitters];
+
     // Each batch's emitters (ribbons draw per emitter), as ranges of one array; built after registration.
     private readonly int[] _batchEmitterStart = new int[MaxEmitters + 1];
     private readonly short[] _batchEmitters = new short[MaxEmitters];
@@ -37,12 +45,13 @@ public partial class Game
     private readonly short[] _bucketedBatch = new short[MaxParticles];   // each gathered particle's batch
     private readonly short[] _particleEmitter = new short[MaxParticles]; // each pool particle's emitter, -1 if hidden
 
+    // Each emitter drawn this frame: its effect is shown and it is active (SortParticlesBackToFront).
     private readonly bool[] _emitterShown = new bool[MaxEmitters];
+    // The emitters of shown effects, which per-frame work visits (UpdateShownLists), and each instance's shown state.
+    private readonly short[] _tickedEmitters = new short[MaxEmitters];
+    private int _tickedEmitterCount;
+    private readonly bool[] _instanceShown = new bool[MaxEmitters];
     private readonly bool[] _batchIsSprite = new bool[MaxEmitters];
-
-    // Each sprite run's range of the frame's one particle vertex upload.
-    private readonly int[] _runVertexStart = new int[MaxRuns];
-    private readonly int[] _runVertexCount = new int[MaxRuns];
 
     // Templates while effects register (load time only): the kind of effect being registered and how many
     // emitters it has registered so far, so the n-th emitter of every effect of a kind shares a batch.
@@ -57,18 +66,35 @@ public partial class Game
         _templateOrdinal = 0;
         _templateInstance = _instanceCount++;   // everything it registers is one effect instance
         var created = create();
+        if (created is EffectSlot slot)
+            slot.Instance = _templateInstance;
         _templateKind = -1;
         _templateInstance = -1;
         return created;
     }
 
-    /// <summary>Puts a newly registered emitter into its template's batch, or a new batch.</summary>
+    /// <summary>
+    /// Puts a newly registered emitter into its template's batch, else into any batch that renders the
+    /// same (so emitters that differ only in how they spawn and move, such as the rings of one effect,
+    /// share draws), else a new batch.
+    /// </summary>
     private void AssignBatch(short id, in ParticleEmitter emitter)
     {
         var key = _templateKind < 0 ? -1 : _templateKind * 4096 + _templateOrdinal++;
+        var existing = (short)-1;
         if (key >= 0
-            && _templateBatches.TryGetValue(key, out var existing)
-            && SameRendering(in _particleEmitters[_batchFirstEmitter[existing]], in emitter))
+            && _templateBatches.TryGetValue(key, out var templateBatch)
+            && SameRendering(in _particleEmitters[_batchFirstEmitter[templateBatch]], in emitter))
+        {
+            existing = templateBatch;
+        }
+        else
+        {
+            existing = FindBatchRenderingAs(in emitter);
+            if (existing >= 0 && key >= 0)
+                _templateBatches.TryAdd(key, existing);
+        }
+        if (existing >= 0)
         {
             _emitterBatch[id] = existing;
         }
@@ -92,6 +118,24 @@ public partial class Game
     }
 
     /// <summary>
+    /// A batch whose emitters render exactly as <paramref name="emitter"/> does, or -1 (load time; O(batches)).
+    /// Single-layer emitters keep their own batches: each single-layer draw blends once as one layer, so
+    /// merging two would flatten layers that the effect stacks.
+    /// </summary>
+    private short FindBatchRenderingAs(in ParticleEmitter emitter)
+    {
+        if (emitter.SingleLayer)
+            return -1;
+        for (short b = 0; b < _batchCount; ++b)
+        {
+            ref readonly var first = ref _particleEmitters[_batchFirstEmitter[b]];
+            if (!first.SingleLayer && SameRendering(in first, in emitter))
+                return b;
+        }
+        return -1;
+    }
+
+    /// <summary>
     /// Whether two emitters draw with the same settings, so one draw serves both: everything the draw
     /// reads from the emitter rather than the particle. A template's instances always do; this guards
     /// against a definition that varies them.
@@ -100,6 +144,7 @@ public partial class Game
         a.OrientationMode == b.OrientationMode
         && a.TextureAsset == b.TextureAsset && a.TextureVariants == b.TextureVariants
         && a.MeshAsset == b.MeshAsset && a.MeshOrientation == b.MeshOrientation && a.MeshPivot == b.MeshPivot
+        && a.TranslucentMesh == b.TranslucentMesh
         && Equals(a.Ribbon, b.Ribbon)
         && a.Emissive == b.Emissive && a.EmissiveOpacity == b.EmissiveOpacity && a.Distortion == b.Distortion
         && a.Lit == b.Lit && a.MaskBump == b.MaskBump && a.Specular == b.Specular && a.Smoothness == b.Smoothness
@@ -110,12 +155,14 @@ public partial class Game
         && a.EdgeHardness == b.EdgeHardness && a.NoiseStrength == b.NoiseStrength && a.NoiseScale == b.NoiseScale
         && a.Erosion.Equals(b.Erosion) && a.Heat.Equals(b.Heat);
 
-    /// <summary>Lists each batch's emitters, after registration changed them.</summary>
+    /// <summary>Lists each batch's emitters and copies its render settings, once registration is done (load time).</summary>
     private void UpdateBatchLists()
     {
         if (!_batchListsStale)
             return;
         _batchListsStale = false;
+        for (int b = 0; b < _batchCount; ++b)
+            _batchRenderSettings[b] = _particleEmitters[_batchFirstEmitter[b]];
         Array.Clear(_batchEmitterStart, 0, _batchCount + 1);
         for (int id = 0; id < _nextEmitterId; ++id)
             ++_batchEmitterStart[_emitterBatch[id] + 1];
@@ -179,8 +226,12 @@ public partial class Game
     {
         // Each emitter's visibility, read once into a compact array rather than from the (large) emitter
         // for every particle.
-        for (int id = 0; id < _nextEmitterId; ++id)
+        Array.Clear(_emitterShown, 0, _nextEmitterId);
+        for (int k = 0; k < _tickedEmitterCount; ++k)
+        {
+            var id = _tickedEmitters[k];
             _emitterShown[id] = _particleEmitters[id].IsActive;
+        }
         ResetEmitterBounds();
         var count = _activeParticleCount;
         var keys = _sortKeys;
@@ -231,13 +282,14 @@ public partial class Game
     }
 
     /// <summary>
-    /// Builds every sprite run's vertices (the distortion pass's too) in parallel, each particle at its
-    /// place in the gathered order (run by run, back to front), and uploads them once, discarding the
-    /// last frame's (buffer renaming: the driver hands back fresh memory instead of waiting for the GPU, cf.
-    /// D3D's WRITE_DISCARD, GL orphaning). Mesh and ribbon runs leave their places unused.
+    /// Builds every sprite run's vertices (the distortion pass's too) in parallel into the render packet,
+    /// each particle at its place in the gathered order (run by run, back to front), for one upload. Mesh
+    /// and ribbon runs leave their places unused. Also each run's volume normal, from its batch's first
+    /// emitter as it stands this frame.
     /// </summary>
     private void BuildSpriteVertices()
     {
+        var packet = _preparePacket;
         for (short batch = 0; batch < _batchCount; ++batch)
         {
             var first = _batchFirstEmitter[batch];
@@ -245,8 +297,12 @@ public partial class Game
         }
         for (int run = 0; run < _runCount; ++run)
         {
-            _runVertexStart[run] = _runBucketStart[run];
-            _runVertexCount[run] = _batchIsSprite[_runBatch[run]] ? _runBucketStart[run + 1] - _runBucketStart[run] : 0;
+            packet.RunVertexStart[run] = _runBucketStart[run];
+            packet.RunVertexCount[run] = _batchIsSprite[_runBatch[run]] ? _runBucketStart[run + 1] - _runBucketStart[run] : 0;
+            ref readonly var emitter = ref _particleEmitters[_batchFirstEmitter[_runBatch[run]]];
+            packet.RunVolumeNormal[run] = emitter.Lit && emitter.VolumeNormalShape != VolumeNormalShape.None
+                ? new Vector4(emitter.Position, emitter.VolumeNormalRadius)
+                : Vector4.Zero;
         }
         var total = _runBucketStart[_runCount];
         RunJob(_buildSpritesJob!, total);
@@ -254,11 +310,13 @@ public partial class Game
         // opaque) first. Old, faded puffs then only show where nothing newer is.
         for (int run = 0; run < _runCount; ++run)
         {
-            var count = _runVertexCount[run];
+            var count = packet.RunVertexCount[run];
             if (count > 1 && _particleEmitters[_batchFirstEmitter[_runBatch[run]]].SingleLayer)
-                Array.Sort(_particleSortKeys, _particleVertices, _runVertexStart[run], count);
+                Array.Sort(_particleSortKeys, packet.SpriteVertices, packet.RunVertexStart[run], count);
         }
-        if (total > 0)
-            _particleVertexBuffer!.SetData(_particleVertices, 0, total, SetDataOptions.Discard);
+        packet.SpriteVertexCount = total;
+        packet.HasDistortion = false;
+        for (int run = 0; run < _runCount && !packet.HasDistortion; ++run)
+            packet.HasDistortion = _runPass[run] == RunPass.Distortion && packet.RunVertexCount[run] > 0;
     }
 }

@@ -63,23 +63,23 @@ public sealed class VolleyEffect
     private int _seed;
     private bool _trailsHeld;   // held trails not yet released (ProjectileDefinition.HoldTrailsAfterImpact)
 
-    public VolleyEffect(VolleyDefinition definition, IParticleHost host, QuadMesh quad)
+    public VolleyEffect(VolleyDefinition definition, IParticleHost host)
     {
         if (definition.Projectile.Seek is null)
             throw new ArgumentException("A volley's projectile needs a seeking path to fan out.", nameof(definition));
         Definition = definition;
         _bolts = new ProjectileEffect[definition.Count];
         for (int i = 0; i < _bolts.Length; ++i)
-            _bolts[i] = new ProjectileEffect(definition.Projectile, host, quad);
+            _bolts[i] = new ProjectileEffect(definition.Projectile, host);
         _launched = _bolts.Length;
     }
 
     public VolleyDefinition Definition { get; }
 
-    public void Initialize(ContentManager content, FireEffect2 effect)
+    public void Initialize(ContentManager content)
     {
         foreach (var bolt in _bolts)
-            bolt.Initialize(content, effect);
+            bolt.Initialize(content);
     }
 
     /// <summary>Starts the volley at one target: the first bolt now, the rest one <see cref="VolleyDefinition.Interval"/> apart.</summary>
@@ -182,9 +182,9 @@ public sealed class VolleyEffect
             bolt.AddDecals(decals);
     }
 
-    public void Draw(Vector3 cameraPosition, Matrix view, Matrix projection)
+    public void AddFlames(FlameList flames, Vector3 cameraPosition, Matrix view)
     {
         foreach (var bolt in _bolts)
-            bolt.Draw(cameraPosition, view, projection);
+            bolt.AddFlames(flames, cameraPosition, view);
     }
 }

@@ -37,13 +37,13 @@ public partial class Game
         _post.BeginTranslucent();
         GraphicsDevice.BlendState = AddLight;
         Lighting.Apply(effect);
-        _lights.Apply(effect);
+        _lightTextures.Apply(effect);
         effect.Parameters["GBufferAlbedo"].SetValue(_post.GBufferAlbedo);
         effect.Parameters["GBufferNormal"].SetValue(_post.GBufferNormal);
         effect.Parameters["GBufferDistance"].SetValue(_post.SceneDepth);
         effect.Parameters["TargetTexel"].SetValue(new Vector2(1f / width, 1f / height));
         // Each pixel's view ray, from the camera's axes scaled to the field of view.
-        var inverse = Matrix.Invert(_cameraView);
+        var inverse = Matrix.Invert(_drawPacket.View);
         var tanY = MathF.Tan(FieldOfView * 0.5f);
         var tanX = tanY * width / height;
         effect.Parameters["ViewRight"].SetValue(inverse.Right * tanX);

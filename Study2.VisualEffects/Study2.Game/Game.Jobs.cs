@@ -7,7 +7,7 @@ namespace Study2.Game;
 /// <summary>
 /// Per-particle work spread over the CPU's cores as jobs on <see cref="ParallelWorkers"/>. The particle pool stays one array; each job takes fixed slices of it and touches only
 /// its own particles, so the result is the same on any number of threads. What can't be split (spawning,
-/// removing dead particles, uploading) stays on the main thread. Parallel loops over particle arrays are
+/// removing dead particles) stays on the game thread, which runs the jobs (Game.RenderPacket.cs). Parallel loops over particle arrays are
 /// how engines run CPU particles (Unity's particle system jobs, IJobParticleSystemParallelFor; Niagara's
 /// CPU emitters on the task graph). Jobs are made once at load and reused: no per-frame allocation.
 /// </summary>
@@ -96,6 +96,7 @@ public partial class Game
         protected override void Run(int start, int end)
         {
             var game = Game;
+            var vertices = game._preparePacket.SpriteVertices;
             for (int k = start; k < end; ++k)
             {
                 var batch = game._bucketedBatch[k];
@@ -104,7 +105,7 @@ public partial class Game
                 ref readonly var emitter = ref game._particleEmitters[game._batchFirstEmitter[batch]];
                 ref readonly var particle = ref game._particles[game._bucketedParticles[k]];
                 var age = MathF.Min(particle.Age / particle.Lifetime, 1f);
-                game._particleVertices[k] = new ParticleVertex
+                vertices[k] = new ParticleVertex
                 {
                     Position = particle.Position,
                     Orientation = particle.Orientation,
@@ -117,9 +118,10 @@ public partial class Game
                     VolumeCenter = emitter.Lit && emitter.VolumeNormalShape != VolumeNormalShape.None
                         ? game._particleEmitters[particle.EmitterId].Position
                         : default,
+                    Material = new Vector4(batch, (float)emitter.OrientationMode, game._batchCutouts[batch].X, game._batchCutouts[batch].Y),
                 };
                 if (emitter.SingleLayer)
-                    game._particleSortKeys[k] = particle.Age / particle.Lifetime;
+                    game._particleSortKeys[k] = (ulong)BitConverter.SingleToUInt32Bits(MathF.Max(particle.Age / particle.Lifetime, 0f)) << 32 | (uint)k;
             }
         }
     }

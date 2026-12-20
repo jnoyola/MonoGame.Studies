@@ -13,16 +13,13 @@ public enum FlameBillboardMode
 
 public sealed class BillboardFlameComponent2
 {
-    private readonly QuadMesh _quad;
-    private FireEffect2? _effect;
     private Texture2D? _mask;
     private float _time;
     private Vector3 _position;
     private Vector3 _up;
 
-    public BillboardFlameComponent2(QuadMesh quad)
+    public BillboardFlameComponent2()
     {
-        _quad = quad;
         Position = Vector3.Zero;
         Up = Vector3.Up;
         Scale = Vector2.One;
@@ -72,9 +69,8 @@ public sealed class BillboardFlameComponent2
     public float WarpRadial { get; set; }
     public float WarpSwirl { get; set; }
 
-    public void Initialize(ContentManager content, FireEffect2 effect)
+    public void Initialize(ContentManager content)
     {
-        _effect = effect;
         _mask = content.Load<Texture2D>(MaskAsset);
     }
 
@@ -88,12 +84,12 @@ public sealed class BillboardFlameComponent2
         _time += deltaTime;
     }
 
-    public void Draw(Vector3 cameraPosition, Matrix view, Matrix projection)
+    /// <summary>Records this frame's flame, billboarded for the camera, into <paramref name="flames"/> for the render thread.</summary>
+    public void Record(FlameList flames, Vector3 cameraPosition, Matrix view)
     {
-        Debug.Assert(_effect is not null);
         Debug.Assert(_mask is not null);
-
-        var viewProjection = view * projection;
+        if (!flames.TryAdd(_mask!, out var index))
+            return;
 
         Matrix world;
         if (BillboardMode == FlameBillboardMode.CameraFacing)
@@ -108,26 +104,23 @@ public sealed class BillboardFlameComponent2
 
         world.Translation += Up * Scale.Y * 0.5f;
         world = Matrix.CreateScale(Scale.X, Scale.Y, 1) * world;
-        _effect.Draw(
-            _quad,
-            _mask,
-            world,
-            viewProjection,
-            _time * TimeScale,
-            Steps,
-            ColorBase,
-            ColorScale,
-            Scale.X * NoiseScaleX,
-            Scale.Y * NoiseScaleY,
-            NoiseScaleT,
-            NoiseScale1,
-            NoiseScale2,
-            WarpStrength,
-            WarpScale,
-            WarpSpeed,
-            HeatTurbulence,
-            HeatMix,
-            WarpRadial,
-            WarpSwirl);
+        ref var flame = ref flames.At(index);
+        flame.SetWorld(in world);
+        flame.Time = _time * TimeScale;
+        flame.Steps = Steps;
+        flame.ColorBase = ColorBase;
+        flame.ColorScale = ColorScale;
+        flame.NoiseScaleX = Scale.X * NoiseScaleX;
+        flame.NoiseScaleY = Scale.Y * NoiseScaleY;
+        flame.NoiseScaleT = NoiseScaleT;
+        flame.NoiseScale1 = NoiseScale1;
+        flame.NoiseScale2 = NoiseScale2;
+        flame.WarpStrength = WarpStrength;
+        flame.WarpScale = WarpScale;
+        flame.WarpSpeed = WarpSpeed;
+        flame.HeatTurbulence = HeatTurbulence;
+        flame.HeatMix = HeatMix;
+        flame.WarpRadial = WarpRadial;
+        flame.WarpSwirl = WarpSwirl;
     }
 }

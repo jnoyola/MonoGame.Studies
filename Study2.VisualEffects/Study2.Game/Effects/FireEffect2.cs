@@ -1,175 +1,167 @@
+using System.Runtime.InteropServices;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace Study2.Game.Effects;
 
-public sealed class FireEffect2
+/// <summary>
+/// Draws a frame's flame-shader quads (<see cref="FlameList"/>) instanced: each flame's transform and
+/// shader settings are one per-instance vertex, so every flame sharing a mask texture is one draw, in place
+/// of a draw and a set of shader constants per flame. The flames are opaque (alpha-clipped, depth-written),
+/// so grouping them out of order changes nothing. Per-instance material data is how instanced renderers
+/// vary a shared material per copy (Unity's per-instance properties, Unreal's per-instance custom data).
+/// No per-frame allocation.
+/// </summary>
+public sealed class FireEffect2 : IDisposable
 {
     private readonly Effect _effect;
     private readonly EffectParameter _maskTextureParameter;
-    private readonly EffectParameter _worldParameter;
     private readonly EffectParameter _viewProjectionParameter;
-    private readonly EffectParameter _timeParameter;
-    private readonly EffectParameter _stepsParameter;
-    private readonly EffectParameter _colorBaseParameter;
-    private readonly EffectParameter _colorScaleParameter;
-    private readonly EffectParameter _noiseScaleXParameter;
-    private readonly EffectParameter _noiseScaleYParameter;
-    private readonly EffectParameter _noiseScaleTParameter;
-    private readonly EffectParameter _noiseScale1Parameter;
-    private readonly EffectParameter _noiseScale2Parameter;
-    private readonly EffectParameter _warpStrengthParameter;
-    private readonly EffectParameter _warpScaleParameter;
-    private readonly EffectParameter _warpSpeedParameter;
-    private readonly EffectParameter _heatTurbulenceParameter;
-    private readonly EffectParameter _heatMixParameter;
-    private readonly EffectParameter _warpRadialParameter;
-    private readonly EffectParameter _warpSwirlParameter;
+    private readonly FlameInstance[] _staging;   // the frame's flames, grouped by mask
+    private readonly bool[] _grouped;
+    private readonly Texture2D?[] _groupMask;
+    private readonly int[] _groupStart;
+    private readonly int[] _groupCount;
+    private readonly DynamicVertexBuffer _instanceBuffer;
+    private readonly VertexBufferBinding[] _bindings = new VertexBufferBinding[2];
 
-    private bool _hasValues;
-    private Texture2D? _maskTexture;
-    private Matrix _world;
-    private Matrix _viewProjection;
-    private float _time;
-    private float _steps;
-    private Vector3 _colorBase;
-    private Vector3 _colorScale;
-    private float _noiseScaleX;
-    private float _noiseScaleY;
-    private float _noiseScaleT;
-    private float _noiseScale1;
-    private float _noiseScale2;
-    private Vector2 _warpStrength;
-    private float _warpScale;
-    private float _warpSpeed;
-    private float _heatTurbulence;
-    private float _heatMix;
-    private float _warpRadial;
-    private float _warpSwirl;
-
-    public FireEffect2(ContentManager content)
+    public FireEffect2(ContentManager content, GraphicsDevice device, int capacity)
     {
         _effect = content.Load<Effect>("Effects/FireBillboardEffect2");
         _effect.CurrentTechnique = _effect.Techniques["FireBillboardHeat"];
-
         _maskTextureParameter = _effect.Parameters["MaskTexture"];
-        _worldParameter = _effect.Parameters["World"];
         _viewProjectionParameter = _effect.Parameters["ViewProjection"];
-        _timeParameter = _effect.Parameters["Time"];
-        _stepsParameter = _effect.Parameters["STEPS"];
-        _colorBaseParameter = _effect.Parameters["ColorBase"];
-        _colorScaleParameter = _effect.Parameters["ColorScale"];
-        _noiseScaleXParameter = _effect.Parameters["NoiseScaleX"];
-        _noiseScaleYParameter = _effect.Parameters["NoiseScaleY"];
-        _noiseScaleTParameter = _effect.Parameters["NoiseScaleT"];
-        _noiseScale1Parameter = _effect.Parameters["NoiseScale1"];
-        _noiseScale2Parameter = _effect.Parameters["NoiseScale2"];
-        _warpStrengthParameter = _effect.Parameters["WarpStrength"];
-        _warpScaleParameter = _effect.Parameters["WarpScale"];
-        _warpSpeedParameter = _effect.Parameters["WarpSpeed"];
-        _heatTurbulenceParameter = _effect.Parameters["HeatTurbulence"];
-        _heatMixParameter = _effect.Parameters["HeatMix"];
-        _warpRadialParameter = _effect.Parameters["WarpRadial"];
-        _warpSwirlParameter = _effect.Parameters["WarpSwirl"];
+        capacity = Math.Max(capacity, 1);
+        _staging = new FlameInstance[capacity];
+        _grouped = new bool[capacity];
+        _groupMask = new Texture2D?[capacity];
+        _groupStart = new int[capacity];
+        _groupCount = new int[capacity];
+        _instanceBuffer = new DynamicVertexBuffer(device, FlameInstance.Declaration, capacity, BufferUsage.WriteOnly);
     }
 
-    public void Draw(
-        QuadMesh quad,
-        Texture2D maskTexture,
-        Matrix world,
-        Matrix viewProjection,
-        float time,
-        float steps,
-        Vector3 colorBase,
-        Vector3 colorScale,
-        float noiseScaleX,
-        float noiseScaleY,
-        float noiseScaleT,
-        float noiseScale1,
-        float noiseScale2,
-        Vector2 warpStrength,
-        float warpScale,
-        float warpSpeed,
-        float heatTurbulence,
-        float heatMix,
-        float warpRadial,
-        float warpSwirl)
+    /// <summary>
+    /// Draws the recorded flames seen through <paramref name="viewProjection"/>: one instanced draw per
+    /// mask. Grouping is O(flames × masks); scenes use a handful of masks.
+    /// </summary>
+    public void Draw(QuadMesh quad, FlameList flames, Matrix viewProjection)
     {
-        if (!_hasValues || _maskTexture != maskTexture)
-            _maskTextureParameter.SetValue(maskTexture);
-        if (!_hasValues || _world != world)
-            _worldParameter.SetValue(world);
-        if (!_hasValues || _viewProjection != viewProjection)
-            _viewProjectionParameter.SetValue(viewProjection);
-        if (!_hasValues || _time != time)
-            _timeParameter.SetValue(time);
-        if (!_hasValues || _steps != steps)
-            _stepsParameter.SetValue(steps);
-        if (!_hasValues || _colorBase != colorBase)
-            _colorBaseParameter.SetValue(colorBase);
-        if (!_hasValues || _colorScale != colorScale)
-            _colorScaleParameter.SetValue(colorScale);
-        if (!_hasValues || _noiseScaleX != noiseScaleX)
-            _noiseScaleXParameter.SetValue(noiseScaleX);
-        if (!_hasValues || _noiseScaleY != noiseScaleY)
-            _noiseScaleYParameter.SetValue(noiseScaleY);
-        if (!_hasValues || _noiseScaleT != noiseScaleT)
-            _noiseScaleTParameter.SetValue(noiseScaleT);
-        if (!_hasValues || _noiseScale1 != noiseScale1)
-            _noiseScale1Parameter.SetValue(noiseScale1);
-        if (!_hasValues || _noiseScale2 != noiseScale2)
-            _noiseScale2Parameter.SetValue(noiseScale2);
-        if (!_hasValues || _warpStrength != warpStrength)
-            _warpStrengthParameter.SetValue(warpStrength);
-        if (!_hasValues || _warpScale != warpScale)
-            _warpScaleParameter.SetValue(warpScale);
-        if (!_hasValues || _warpSpeed != warpSpeed)
-            _warpSpeedParameter.SetValue(warpSpeed);
-        if (!_hasValues || _heatTurbulence != heatTurbulence)
-            _heatTurbulenceParameter.SetValue(heatTurbulence);
-        if (!_hasValues || _heatMix != heatMix)
-            _heatMixParameter.SetValue(heatMix);
-        if (!_hasValues || _warpRadial != warpRadial)
-            _warpRadialParameter.SetValue(warpRadial);
-        if (!_hasValues || _warpSwirl != warpSwirl)
-            _warpSwirlParameter.SetValue(warpSwirl);
+        var count = Math.Min(flames.Count, _staging.Length);
+        if (count == 0)
+            return;
+        Array.Clear(_grouped, 0, count);
+        int written = 0, groups = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            if (_grouped[i])
+                continue;
+            var mask = flames.Mask(i);
+            _groupMask[groups] = mask;
+            _groupStart[groups] = written;
+            for (int j = i; j < count; ++j)
+            {
+                if (_grouped[j] || flames.Mask(j) != mask)
+                    continue;
+                _staging[written++] = flames[j];
+                _grouped[j] = true;
+            }
+            _groupCount[groups] = written - _groupStart[groups];
+            ++groups;
+        }
+        _instanceBuffer.SetData(_staging, 0, written, SetDataOptions.Discard);
 
-        _maskTexture = maskTexture;
-        _world = world;
-        _viewProjection = viewProjection;
-        _time = time;
-        _steps = steps;
-        _colorBase = colorBase;
-        _colorScale = colorScale;
-        _noiseScaleX = noiseScaleX;
-        _noiseScaleY = noiseScaleY;
-        _noiseScaleT = noiseScaleT;
-        _noiseScale1 = noiseScale1;
-        _noiseScale2 = noiseScale2;
-        _warpStrength = warpStrength;
-        _warpScale = warpScale;
-        _warpSpeed = warpSpeed;
-        _heatTurbulence = heatTurbulence;
-        _heatMix = heatMix;
-        _warpRadial = warpRadial;
-        _warpSwirl = warpSwirl;
-        _hasValues = true;
-
-        var graphicsDevice = _effect.GraphicsDevice;
-        var previousBlend = graphicsDevice.BlendState;
-        var previousDepth = graphicsDevice.DepthStencilState;
-        var previousRasterizer = graphicsDevice.RasterizerState;
-
-        graphicsDevice.BlendState = BlendState.NonPremultiplied;
-        graphicsDevice.DepthStencilState = DepthStencilState.Default;
-        graphicsDevice.RasterizerState = RasterizerState.CullCounterClockwise;
-        graphicsDevice.SamplerStates[0] = SamplerState.LinearClamp;   // the mask is authored for bilinear filtering
-
-        quad.Draw(_effect);
-
-        graphicsDevice.BlendState = previousBlend;
-        graphicsDevice.DepthStencilState = previousDepth;
-        graphicsDevice.RasterizerState = previousRasterizer;
+        var device = _effect.GraphicsDevice;
+        var previousBlend = device.BlendState;
+        var previousDepth = device.DepthStencilState;
+        var previousRasterizer = device.RasterizerState;
+        device.BlendState = BlendState.NonPremultiplied;
+        device.DepthStencilState = DepthStencilState.Default;
+        device.RasterizerState = RasterizerState.CullCounterClockwise;
+        _viewProjectionParameter.SetValue(viewProjection);
+        for (int g = 0; g < groups; ++g)
+        {
+            _maskTextureParameter.SetValue(_groupMask[g]);
+            device.SamplerStates[0] = SamplerState.LinearClamp;   // the mask is authored for bilinear filtering
+            _bindings[1] = new VertexBufferBinding(_instanceBuffer, _groupStart[g], 1);
+            quad.DrawInstanced(_effect, _bindings, _groupCount[g]);
+        }
+        device.BlendState = previousBlend;
+        device.DepthStencilState = previousDepth;
+        device.RasterizerState = previousRasterizer;
     }
+
+    public void Dispose() => _instanceBuffer.Dispose();
+}
+
+/// <summary>
+/// One flame-shader quad as the simulation left it this frame, as FireBillboardEffect2.fx reads it per
+/// instance: the render thread draws it without reading the effect that made it (a render proxy's
+/// per-frame data, as a Niagara or Unreal primitive hands its dynamic data to the render thread).
+/// </summary>
+[StructLayout(LayoutKind.Sequential, Pack = 1)]
+public struct FlameInstance : IVertexType
+{
+    /// <summary>The world transform: the affine matrix's first three columns (the fourth is 0, 0, 0, 1).</summary>
+    public Vector4 World0, World1, World2;
+    public float Time, Steps, NoiseScaleX, NoiseScaleY;
+    public Vector3 ColorBase;
+    public float NoiseScaleT;
+    public Vector3 ColorScale;
+    public float NoiseScale1;
+    public Vector2 WarpStrength;
+    public float WarpScale, WarpSpeed;
+    public float NoiseScale2, HeatTurbulence, HeatMix, WarpRadial;
+    public float WarpSwirl, Unused0, Unused1, Unused2;
+
+    public static readonly VertexDeclaration Declaration = new(
+        new VertexElement(0, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 1),
+        new VertexElement(16, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 2),
+        new VertexElement(32, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 3),
+        new VertexElement(48, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 4),
+        new VertexElement(64, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 5),
+        new VertexElement(80, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 6),
+        new VertexElement(96, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 7),
+        new VertexElement(112, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 8),
+        new VertexElement(128, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 9));
+
+    readonly VertexDeclaration IVertexType.VertexDeclaration => Declaration;
+
+    public void SetWorld(in Matrix w)
+    {
+        World0 = new Vector4(w.M11, w.M21, w.M31, w.M41);
+        World1 = new Vector4(w.M12, w.M22, w.M32, w.M42);
+        World2 = new Vector4(w.M13, w.M23, w.M33, w.M43);
+    }
+}
+
+/// <summary>A frame's flames to draw and their masks; allocated once, at its capacity.</summary>
+public sealed class FlameList(int capacity)
+{
+    private readonly FlameInstance[] _items = new FlameInstance[capacity];
+    private readonly Texture2D[] _masks = new Texture2D[capacity];
+
+    public int Count { get; private set; }
+
+    public int Capacity => _items.Length;
+
+    public ref readonly FlameInstance this[int index] => ref _items[index];
+
+    /// <summary>The mask texture of flame <paramref name="index"/>.</summary>
+    public Texture2D Mask(int index) => _masks[index];
+
+    public void Clear() => Count = 0;
+
+    /// <summary>The next record to fill, with <paramref name="mask"/>, or false when the list is full (the flame is dropped).</summary>
+    public bool TryAdd(Texture2D mask, out int index)
+    {
+        index = Count;
+        if (Count == _items.Length)
+            return false;
+        _masks[index] = mask;
+        ++Count;
+        return true;
+    }
+
+    public ref FlameInstance At(int index) => ref _items[index];
 }

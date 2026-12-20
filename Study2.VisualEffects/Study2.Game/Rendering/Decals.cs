@@ -25,14 +25,16 @@ public readonly record struct Decal(
     Vector3 Emission = default, float GlowErosion = 1f, float GlowSoftness = 0.1f, float MaskDensity = 0f);
 
 /// <summary>
-/// This frame's decals, shaded forward through clusters (<see cref="ClusterBins"/>, the same grid as the
+/// A frame's decals, shaded forward through clusters (<see cref="ClusterBins"/>, the same grid as the
 /// lights): each decal is listed in every cluster its box's bounding sphere touches, and every surface
 /// shader that receives decals (ground, lit models) evaluates only its own cluster's, in the order they
 /// were added. Cf. Godot 4's Decal node and id's clustered forward decals (Sousa and Geffroy, Doom 2016).
 /// The decal data goes to the shaders as a float texture written by drawing into a render target
-/// (<see cref="GpuDataWriter"/>). Effects add their decals each frame. No per-frame allocation.
+/// (<see cref="GpuDataWriter"/>). Effects add their decals each frame. This is the CPU half, one per
+/// RenderPacket, binned and queued on the game thread; <see cref="DecalTextures"/> puts it on the GPU on the
+/// render thread. No per-frame allocation.
 /// </summary>
-public sealed class DecalList : IDisposable
+public sealed class DecalList(DecalAtlas atlas)
 {
     /// <summary>Decals a frame can hold.</summary>
     public const int Capacity = 1024;
@@ -41,28 +43,24 @@ public sealed class DecalList : IDisposable
     public const int MaxDecalsPerCluster = 32;
 
     // Each decal's data, one row per value (DataRows rows): see Decals.fxh.
-    private const int DataRows = 6;
+    internal const int DataRows = 6;
+
+    /// <summary>Quads a frame's decal data and clusters take at most.</summary>
+    internal const int MaxQuads = Capacity * DataRows + ClusterBins.MaxQuads;
+
     private readonly Vector4[] _data = new Vector4[Capacity * DataRows];
     private readonly Vector4[] _spheres = new Vector4[Capacity];
-    private readonly ClusterBins _bins = new(MaxDecalsPerCluster, Capacity, "DecalClusterTexture", "DecalIndexTexture");
-    private readonly GpuDataWriter _writer = new(Capacity * DataRows + ClusterBins.MaxQuads);
-    private RenderTarget2D? _dataTarget;
-    private DecalAtlas? _atlas;
-    private GraphicsDevice? _device;
+
+    internal ClusterBins Bins { get; } = new(MaxDecalsPerCluster);
+    internal GpuDataStaging Staging { get; } = new(MaxQuads);
+
+    /// <summary>The end of the decal data's quads in <see cref="Staging"/> (the clusters follow).</summary>
+    internal int DataEnd { get; private set; }
 
     public int Count { get; private set; }
 
     /// <summary>Decals dropped this frame because the list was full (first come, first kept).</summary>
     public int Dropped { get; private set; }
-
-    public void Initialize(DecalAtlas atlas, GraphicsDevice device, Effect dataWrite)
-    {
-        _atlas = atlas;
-        _device = device;
-        _writer.Initialize(device, dataWrite);
-        _bins.Initialize(device);
-        _dataTarget = ClusterBins.DataTarget(device, Capacity, DataRows, SurfaceFormat.Vector4);
-    }
 
     public void Clear()
     {
@@ -72,7 +70,7 @@ public sealed class DecalList : IDisposable
 
     public void Add(in Decal decal)
     {
-        if (_atlas is null || (decal.Color.W <= 0f && decal.Emission == Vector3.Zero))
+        if (decal.Color.W <= 0f && decal.Emission == Vector3.Zero)
             return;
         if (Count == Capacity)
         {
@@ -86,7 +84,7 @@ public sealed class DecalList : IDisposable
         // Row 3: colour. Row 4: erosion, edge hardness, glow softness, mask density. Row 5: emission, glow erosion.
         _data[i] = new Vector4(decal.Position, 2f / MathF.Max(decal.Depth, 1e-3f));
         _data[Capacity + i] = new Vector4(cos, -sin, 2f / MathF.Max(decal.Size.X, 1e-3f), 2f / MathF.Max(decal.Size.Y, 1e-3f));
-        _data[Capacity * 2 + i] = _atlas.Rect(decal.Mask);
+        _data[Capacity * 2 + i] = atlas.Rect(decal.Mask);
         _data[Capacity * 3 + i] = decal.Color;
         _data[Capacity * 4 + i] = new Vector4(decal.Erosion, decal.EdgeHardness, MathF.Max(decal.GlowSoftness, 1e-3f), decal.MaskDensity);
         _data[Capacity * 5 + i] = new Vector4(decal.Emission, decal.GlowErosion);
@@ -95,26 +93,55 @@ public sealed class DecalList : IDisposable
     }
 
     /// <summary>
-    /// Bins the decals into the clusters of the view and writes them to the GPU; call once a frame, after
-    /// the decals are added and before drawing, and before binding the frame's render targets.
+    /// Bins the decals into the clusters of the view and queues their data for the GPU; call once a frame,
+    /// after the decals are added. CPU only.
     /// </summary>
-    public void Build(Matrix view, Matrix projection, int width, int height)
+    public void Prepare(Matrix view, Matrix projection, int width, int height)
     {
-        var device = _device ?? throw new InvalidOperationException("Initialize first.");
-        _bins.Bin(_spheres.AsSpan(0, Count), view, projection, width, height);
-        _writer.Begin();
+        Bins.Bin(_spheres.AsSpan(0, Count), view, projection, width, height);
+        Staging.Begin();
         for (int row = 0; row < DataRows; ++row)
         {
             for (int i = 0; i < Count; ++i)
-                _writer.Write(i, row, Capacity, DataRows, _data[row * Capacity + i]);
+                Staging.Write(i, row, Capacity, DataRows, _data[row * Capacity + i]);
         }
-        var dataEnd = _writer.QuadCount;
-        _bins.Write(_writer);
-        _writer.Upload();
+        DataEnd = Staging.QuadCount;
+        Bins.Write(Staging);
+    }
+}
 
+/// <summary>
+/// The GPU half of <see cref="DecalList"/>: the decal and cluster textures the surface shaders read, written
+/// from a prepared list, and the atlas. Render thread only.
+/// </summary>
+public sealed class DecalTextures : IDisposable
+{
+    private readonly GpuDataWriter _writer = new(DecalList.MaxQuads);
+    private readonly ClusterTargets _clusters = new(DecalList.Capacity, "DecalClusterTexture", "DecalIndexTexture");
+    private RenderTarget2D? _dataTarget;
+    private DecalAtlas? _atlas;
+    private GraphicsDevice? _device;
+
+    public void Initialize(DecalAtlas atlas, GraphicsDevice device, Effect dataWrite)
+    {
+        _atlas = atlas;
+        _device = device;
+        _writer.Initialize(device, dataWrite);
+        _clusters.Initialize(device);
+        _dataTarget = ClusterBins.DataTarget(device, DecalList.Capacity, DecalList.DataRows, SurfaceFormat.Vector4);
+    }
+
+    /// <summary>
+    /// Writes a prepared frame's decals and clusters to the GPU; once a frame, before drawing, and before
+    /// binding the frame's render targets.
+    /// </summary>
+    public void Upload(DecalList decals)
+    {
+        var device = _device ?? throw new InvalidOperationException("Initialize first.");
+        _writer.Upload(decals.Staging);
         using var state = new DataWriteState(device);
-        _writer.Draw(_dataTarget!, 0, dataEnd, clear: false);
-        _bins.Draw(_writer);
+        _writer.Draw(_dataTarget!, 0, decals.DataEnd, clear: false);
+        _clusters.Draw(_writer, decals.Bins);
     }
 
     /// <summary>Sets the decal textures, atlas and cluster grid on an effect that declares them (Decals.fxh).</summary>
@@ -122,16 +149,16 @@ public sealed class DecalList : IDisposable
     {
         if (_atlas?.Texture is null)
             return;
-        _bins.Apply(effect);
+        _clusters.Apply(effect);
         effect.Parameters["DecalDataTexture"]?.SetValue(_dataTarget);
-        effect.Parameters["DecalDataTexel"]?.SetValue(1f / Capacity);
+        effect.Parameters["DecalDataTexel"]?.SetValue(1f / DecalList.Capacity);
         effect.Parameters["DecalAtlas"]?.SetValue(_atlas.Texture);
     }
 
     public void Dispose()
     {
         _writer.Dispose();
-        _bins.Dispose();
+        _clusters.Dispose();
         _dataTarget?.Dispose();
     }
 }

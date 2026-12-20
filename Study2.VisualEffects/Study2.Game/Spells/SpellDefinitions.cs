@@ -81,7 +81,7 @@ public static class SpellDefinitions
             ImpactDecals = [Scorch("Masks/toon_scorch_mask", size: 5.2f, edgeHardness: 0.95f, soot: new Color(46, 30, 26), maskDensity: 0f, glow: 0.4f, glowSoftness: 0.3f)],   // toon: a flat, hard-edged starburst
             Trail =
             [
-                new TrailEmitter(TrailSmoke(), EmissionRate: 400f, OffsetBehindHead: 0.75f),
+                new TrailEmitter(TrailSmokeRibbon(), EmissionRate: 1f, OffsetBehindHead: 0.75f),   // a ribbon: the rate only switches it on
                 new TrailEmitter(TrailSparks(), EmissionRate: 240f, OffsetBehindHead: 1.2f / 3.5f),
             ],
             Impact =
@@ -188,7 +188,7 @@ public static class SpellDefinitions
             ImpactDecals = [Scorch("Masks/scorch_mask", size: 5.4f, edgeHardness: 0.75f, soot: new Color(22, 17, 15), maskDensity: 0.6f, glow: 0.75f, glowSoftness: 0.25f)],   // burning matter: mottled char, soot streaks, splatter
             Trail =
             [
-                new TrailEmitter(SoftTrailSmoke(), EmissionRate: 400f, OffsetBehindHead: 1.2f),
+                new TrailEmitter(SoftTrailSmokeRibbon(), EmissionRate: 1f, OffsetBehindHead: 1.2f),   // a ribbon: the rate only switches it on
                 new TrailEmitter(TrailSparks() with { Emissive = 2f }, EmissionRate: 240f, OffsetBehindHead: 0.5f),
                 // Head: a soft orange glow left behind in a short, fading comet, around a white-hot core.
                 new TrailEmitter(new ParticleEmitter
@@ -344,6 +344,36 @@ public static class SpellDefinitions
         OrientationMode = ParticleOrientationMode.CameraFacing,
     };
 
+    /// <summary>
+    /// The toon trail smoke as one ribbon instead of a stream of puffs: the same colour, growth, erosion and
+    /// hard single-layer edge, the noise pinned along its length so it breaks into the same toon lumps. Its
+    /// points take no outward push (random sideways speed would kink the band); they keep the drag, rise
+    /// and turbulence, so the band drifts and sways as the smoke did, and the puffs' random sizes, so its
+    /// width swells and narrows along it into the same lumpy outline.
+    /// </summary>
+    private static ParticleEmitter TrailSmokeRibbon() => TrailSmoke() with
+    {
+        // Gentler and broader than the puffs' turbulence: a ribbon's neighbouring points must move together,
+        // or one overtakes the next and the band folds over itself (a dark, twisted sliver).
+        TurbulenceStrength = 6f,
+        TurbulenceFrequency = 0.25f,
+        Spread = 0f,
+        Speed = 0f,
+        SpeedRandomness = 0f,
+        RotationRandomness = 0f,
+        LifetimeRandomness = 0f,
+        SizeScaleRandomness = 0.7f,   // each point's width ±35%: the band swells and narrows like a row of puffs
+        Ribbon = new RibbonSettings
+        {
+            Strips = 2,              // one in flight, one fading
+            PointsPerStrip = 72,     // the ~24 u flight, a point every 0.4 u
+            PointSpacing = 0.4f,
+            Subdivisions = 3,
+            UVMode = RibbonUVMode.TileByDistance,
+            TileLength = 1f,
+        },
+    };
+
     /// <summary>The toon trail smoke's motion, in the soft lit gas language.</summary>
     private static ParticleEmitter SoftTrailSmoke() => PyroStyle.SoftSmoke(new()
     {
@@ -370,6 +400,48 @@ public static class SpellDefinitions
         EmissionRate = 0,
         OrientationMode = ParticleOrientationMode.CameraFacing,
     }) with { VolumeNormalAmount = 0f };       // the emitter rides the head, so no shared volume: each puff self-shades
+
+    /// <summary>
+    /// The incandescent trail smoke as one ribbon: the same lit soft gas as a soft band broken by noise,
+    /// each point's width varied as the puffs' sizes were. One layer instead of overlapping
+    /// puffs, so its opacity is about what the overlap built (puffs of 85 alpha, several deep).
+    /// </summary>
+    private static ParticleEmitter SoftTrailSmokeRibbon() => SoftTrailSmoke() with
+    {
+        // Gentler and broader than the puffs' turbulence: a ribbon's neighbouring points must move together,
+        // or one overtakes the next and the band folds over itself (a dark, twisted sliver).
+        TurbulenceStrength = 6f,
+        TurbulenceFrequency = 0.25f,
+        Spread = 0f,
+        Speed = 0f,
+        SpeedRandomness = 0f,
+        RotationRandomness = 0f,
+        LifetimeRandomness = 0f,
+        // ~1.4x the puffs' size: overlapping puffs spread wider than one, a soft band shows its dense middle.
+        Size = new Vector2Curve(
+            new Vector2(0.22f, 0.22f),
+            new Vector2Curve.Key(0.11f, new Vector2(0.67f, 0.67f)),
+            new Vector2Curve.Key(0.45f, new Vector2(1.7f, 1.7f)),
+            new Vector2(2.6f, 2.6f)),
+        SizeScaleRandomness = 1.0f,     // ±50%: the puffs' lumpy outline
+        NoiseStrength = 0.85f,          // the puffs' cottony breakup, which one smooth band lacks
+        NoiseScale = 4.5f,
+        Color = PyroStyle.SmokeColor(peakAlpha: 170),
+        // No mask: the puff mask's empty margins would gap the band; the plain soft band, broken by the
+        // noise pinned along it, stays continuous.
+        TextureAsset = null,
+        TextureVariants = 1,
+        MaskBump = 0f,
+        Ribbon = new RibbonSettings
+        {
+            Strips = 2,
+            PointsPerStrip = 72,
+            PointSpacing = 0.4f,
+            Subdivisions = 3,
+            UVMode = RibbonUVMode.TileByDistance,
+            TileLength = 1f,
+        },
+    };
 
     /// <summary>Trail sparks: bright at birth, front-loaded, short-lived streaks.</summary>
     private static ParticleEmitter TrailSparks() => new()
