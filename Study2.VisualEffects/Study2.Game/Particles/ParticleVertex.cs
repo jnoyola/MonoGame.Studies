@@ -49,7 +49,7 @@ public struct ParticleVertex : IVertexType
     public Vector3 VolumeCenter;
 
     /// <summary>
-    /// x = the particle's material (its batch's row of the material table, Game.Materials.cs); then what
+    /// x = the particle's material (its batch's row of the material table, ParticleRenderStore); then what
     /// the vertex stage needs and can't read from the table: y = its orientation mode, z = its first
     /// outline (SpriteCutouts), w = how many outlines (mask cells) it picks from.
     /// </summary>

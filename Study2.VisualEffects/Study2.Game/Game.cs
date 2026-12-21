@@ -1,4 +1,3 @@
-using Arch.Core;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
@@ -71,11 +70,23 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
     private const float FarPlane = 500f;
     private static readonly float FieldOfView = MathHelper.ToRadians(45);
 
-    // Each emitter draws its particles' randomness from its own sequence, seeded when it registers from
-    // this seed and its slot, so what one effect spawns never changes another's particles (cf. Unity's
-    // per-system Random Seed, Niagara's per-emitter Random Seed with Deterministic Random).
-    private const int ParticleSeed = 1234;
-    private readonly XorShiftRandom[] _emitterRandom = new XorShiftRandom[MaxEmitters];
+    // The effects engine: its data (stores) and the per-frame work over it (systems), created here and run
+    // in order each frame (Simulate, PrepareFrame, DrawScene). The particle workers: one thread per core,
+    // counting the game thread.
+    private readonly ParallelWorkers _workers = new(name: "Particles");
+    private readonly ParticleStore _particleStore = new();
+    private readonly RibbonStore _ribbonStore = new();
+    private readonly BatchStore _batchStore;
+    private readonly EffectStore _effectStore = new(EffectKindCount + 1);
+    private readonly ParticleDrawLists _drawLists = new();
+    private readonly ParticleRenderStore _particleRenderStore = new();
+    private readonly EffectLifecycleSystem _effectLifecycleSystem;
+    private readonly RibbonSystem _ribbonSystem;
+    private readonly ParticleSimulationSystem _particleSimulationSystem;
+    private readonly DrawOrderSystem _drawOrderSystem;
+    private readonly ParticleVertexSystem _particleVertexSystem;
+    private ParticleRenderSystem? _particleRenderSystem;   // needs the graphics device: made at load
+
     private KeyboardState _prevKeyboardState;
 
     private Vector3 _cameraPosition;
@@ -97,32 +108,13 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
     private FireEffect2? _fireEffect;
     private QuadMesh _quad;
 
-    private ParticleEmitter[] _particleEmitters;
-
-    private Particle[] _particles;
-    // Single-layer runs' sort keys: the age fraction's bits (a non-negative float's bits order as it does)
-    // above the sprite's place in the back-to-front order, so ties keep depth order and the result
-    // doesn't depend on what else shares the run (Array.Sort isn't stable).
-    private ulong[] _particleSortKeys = new ulong[MaxParticles];
-    /// <summary>
-    /// Emitter slots, allocated up front (registration happens at load, never per frame): the showcase's
-    /// ten effects register 93, so the showcase and a crowd of 1000 take about 9400.
-    /// </summary>
-    private const int MaxEmitters = 10240;
-    /// <summary>The particle pool: enough for the full crowd at its busiest.</summary>
-    private const int MaxParticles = 131072;
-    private int _activeParticleCount;
     /// <summary>Live particles in the frame drawn, for the HUD.</summary>
-    public int ParticleCount => _drawPacket.ParticleCount;
+    public int ParticleCount => _drawPacket.Particles.ParticleCount;
     /// <summary>Point lights in the frame drawn, for the HUD.</summary>
     public int LightCount => _drawPacket.Lights.Count;
-    private Effect? _particleEffect;
-    private DynamicVertexBuffer? _particleVertexBuffer;
-    private VertexBufferBinding[]? _particleVertexBuffers;
-    /// <summary>Each emitter's shape mask (<see cref="ParticleEmitter.TextureAsset"/>), loaded with the content.</summary>
-    private readonly Texture2D?[] _emitterTextures = new Texture2D?[MaxEmitters];
+    /// <summary>Translucent particle draws in the frame drawn, for the HUD.</summary>
+    public int TranslucentRuns => _drawPacket.Particles.TranslucentRuns;
 
-    private short _nextEmitterId;
     private LitModel? _campfireLogs;
     private readonly TargetMarkers _targetMarkers = new([.. MagicMissileTargets, .. ChainLightningTargets]);   // what the showcase's strikes hit
     private int _targetMarkerCount;   // how many are shown
@@ -139,7 +131,6 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
     private const float MagicMissileFireTime = CycleLength - 0.3f;  // ~1 s flights: fired late in the cycle before
     private const float ChainLightningFireTime = 0.8f;  // instant: the first target is struck on the beat
     private const float EarthSlamTriggerTime = 0.05f; // erupts 0.42 s after the trigger, so its rocks are spread near the top of their arc on the beat
-    private float _simulationTime;      // scrolls particle noise fields
 
     public Game()
     {
@@ -158,9 +149,12 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
         _ground.Albedo = Lighting.AlbedoFor(Lighting.Background, Vector3.Up);
         _quad = new QuadMesh();
 
-        _particleEmitters = new ParticleEmitter[MaxEmitters];
-        _particles = new Particle[MaxParticles];
-        _activeParticleCount = 0;
+        _batchStore = new BatchStore(_particleStore);
+        _effectLifecycleSystem = new EffectLifecycleSystem(_effectStore, _particleStore, _ribbonStore, _batchStore, _drawLists);
+        _ribbonSystem = new RibbonSystem(_ribbonStore, _particleStore, _batchStore, _drawLists, _workers);
+        _particleSimulationSystem = new ParticleSimulationSystem(_particleStore, _effectStore, _ribbonSystem, _workers);
+        _drawOrderSystem = new DrawOrderSystem(_particleStore, _ribbonStore, _batchStore, _effectStore, _drawLists);
+        _particleVertexSystem = new ParticleVertexSystem(_particleStore, _batchStore, _drawLists, _workers);
 
         // The showcase and the crowd (Game.Effects.cs); each effect registers its emitters.
         CreateEffects();
@@ -171,7 +165,6 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
 
     protected override void LoadContent()
     {
-        CreateJobs();
         _cameraProjection = Matrix.CreatePerspectiveFieldOfView(
             FieldOfView,
             GraphicsDevice.Viewport.AspectRatio,
@@ -190,42 +183,22 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
         _lightTextures.Initialize(GraphicsDevice, Content.Load<Effect>("Effects/DataWrite"));
         _lightingVolume.Initialize(GraphicsDevice, Content.Load<Effect>("Effects/LightingVolume"));
 
-        _particleEffect = Content.Load<Effect>("Effects/Particle");
-        _particleParameters = new ParticleEffectParameters(_particleEffect);
-        _spriteTechnique = _particleEffect.Techniques["ParticleEffect_Sprite"];
-        _spriteDistortionTechnique = _particleEffect.Techniques["ParticleEffect_Sprite_Distortion"];
-        // Rewritten whole once a frame (discarding the last frame's), so dynamic.
-        _particleVertexBuffer = new DynamicVertexBuffer(
-            GraphicsDevice,
-            typeof(ParticleVertex),
-            _particles.Length,
-            BufferUsage.WriteOnly
-        );
-        _particleVertexBuffers =
-        [
-            new VertexBufferBinding(),
-            new VertexBufferBinding(_particleVertexBuffer, 0, 1)
-        ];
-
-        for (int i = 0; i < _nextEmitterId; ++i)
-        {
-            if (_particleEmitters[i].TextureAsset is { } texture)
-                _emitterTextures[i] = Content.Load<Texture2D>(texture);
-        }
-        LoadMeshParticles();
-        LoadRibbons();
+        _particleRenderStore.Load(GraphicsDevice, Content, _particleStore);
         _decalAtlas.Build(GraphicsDevice, Content.Load<Texture2D>);
         _decalTextures.Initialize(_decalAtlas, GraphicsDevice, Content.Load<Effect>("Effects/DataWrite"));
 
         _fireEffect = new FireEffect2(Content, GraphicsDevice, _drawPacket.Flames.Capacity);
-        foreach (var slot in _pool)
+        foreach (var slot in _slots)
             slot.Initialize(Content);
         // Lit like the ground: the scene light plus the effects' point lights (the campfire's own flame).
         _campfireLogs = LitModel.FromModel(GraphicsDevice, _litModelEffect, Content.Load<Model>("Models/campfire_logs"), _drawPacket.LogWorlds.Length);
         _targetMarkers.Initialize(GraphicsDevice, _litModelEffect, MagicMissileTargets[0].Y);
 
-        UpdateBatchLists();   // every emitter is registered: the batches and their render settings are final
-        BuildMaterials();
+        // Every emitter is registered and the meshes are loaded: the batches and their render settings are final.
+        if (_batchStore.Complete(_particleRenderStore.EmitterMeshes))
+            _effectLifecycleSystem.BuildBuckets();
+        _particleRenderStore.BuildMaterials(GraphicsDevice, Content, _batchStore);
+        _particleRenderSystem = new ParticleRenderSystem(GraphicsDevice, _particleRenderStore, _batchStore, Lighting, _lightTextures, _lightingVolume, _post);
         Prewarm();
         _frameThread = new FrameThread(SimulateAndPrepare, "Game");
     }
@@ -233,18 +206,16 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
     protected override void UnloadContent()
     {
         _frameThread?.Dispose();   // first: the game thread's frame may still be running
-        World.Destroy(_world);
+        _effectStore.Dispose();
         _showcaseGrid.Dispose();
         _crowdGrid.Dispose();
         _ground.Dispose();
         _post.Dispose();
-        UnloadMeshParticles();
-        DisposeJobs();
+        _particleRenderStore.Dispose();
+        _workers.Dispose();
         _lightTextures.Dispose();
         _lightingVolume.Dispose();
-        DisposeMaterials();
         _decalTextures.Dispose();
-        UnloadRibbons();
         _targetMarkers.Dispose();
         _campfireLogs?.Dispose();
         _fireEffect?.Dispose();
@@ -283,29 +254,31 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
 
     /// <summary>
     /// One step of the simulation (game thread): the effects, the particles, and the lights and decals they
-    /// leave. The live effects (Game.EffectPools.cs): stopping ones only finish their particles.
+    /// leave. The live effects only: stopping ones only finish their particles.
     /// </summary>
     private void Simulate(float deltaTime)
     {
-        ReleaseFinishedEffects();
-        for (int i = 0; i < _playingSlotCount; ++i)
-            _pool[_liveSlots[i]].Fire(deltaTime);
-        for (int i = 0; i < _playingSlotCount; ++i)
-            _pool[_liveSlots[i]].Update(deltaTime);
+        _effectLifecycleSystem.ReleaseFinished();
+        var live = _effectStore.LiveSlots;
+        for (int i = 0; i < _effectStore.PlayingSlotCount; ++i)
+            _slots[live[i]].Fire(deltaTime);
+        for (int i = 0; i < _effectStore.PlayingSlotCount; ++i)
+            _slots[live[i]].Update(deltaTime);
 
-        UpdateParticleEmitters(deltaTime);
-        UpdateParticles(deltaTime);
-        for (int i = 0; i < _playingSlotCount; ++i)
-            _pool[_liveSlots[i]].LateUpdate(deltaTime);
+        _particleSimulationSystem.UpdateEmitters(deltaTime);
+        _particleSimulationSystem.Step(deltaTime);
+        _ribbonSystem.Step(deltaTime);
+        for (int i = 0; i < _effectStore.PlayingSlotCount; ++i)
+            _slots[live[i]].LateUpdate(deltaTime);
 
         var lights = _preparePacket.Lights;
         lights.Clear();
-        for (int i = 0; i < _playingSlotCount; ++i)
-            _pool[_liveSlots[i]].AddLights(lights);
+        for (int i = 0; i < _effectStore.PlayingSlotCount; ++i)
+            _slots[live[i]].AddLights(lights);
         var decals = _preparePacket.Decals;
         decals.Clear();
-        for (int i = 0; i < _playingSlotCount; ++i)
-            _pool[_liveSlots[i]].AddDecals(decals);
+        for (int i = 0; i < _effectStore.PlayingSlotCount; ++i)
+            _slots[live[i]].AddDecals(decals);
         UpdateCamera();
     }
 
@@ -324,23 +297,30 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
     {
         var pp = GraphicsDevice.PresentationParameters;
         var packet = _drawPacket;
-        UploadParticleVertices(packet);
+        var particles = _particleRenderSystem!;
+        particles.Upload(packet.Particles);
         // The light and decal clusters for this view, and the lights on lit particles.
         _lightTextures.Upload(packet.Lights);
         _decalTextures.Upload(packet.Decals);
-        _lightingVolume.Build(packet.Lights, packet.LitMin, packet.LitMax);
-        _meshFrameParametersSet = false;
-        _singleLayerStencilsUsed = 0;   // BeginScene clears the stencil
+        _lightingVolume.Build(packet.Lights, packet.Particles.LitMin, packet.Particles.LitMax);
+        particles.BeginFrame();   // BeginScene clears the stencil
         _post.BeginScene(pp.BackBufferWidth, pp.BackBufferHeight, Lighting.Background, packet.Deferred);
         if (packet.Deferred)
             DrawOpaqueDeferred(pp.BackBufferWidth, pp.BackBufferHeight);
         else
             DrawOpaqueForward();
         _post.BeginTranslucent();   // the scene depth is complete: translucent effects read it
-        DrawParticles();
+        particles.DrawTranslucent(packet.Particles, packet.CameraPosition, packet.View, packet.Projection, distortionPass: false);
         DrawFire();
         DrawDistortion();
         _post.EndScene(null);
+    }
+
+    /// <summary>The opaque mesh particles, with the scene's opaque geometry (before any translucency).</summary>
+    private void DrawOpaqueMeshParticles()
+    {
+        var packet = _drawPacket;
+        _particleRenderSystem!.DrawOpaqueMeshes(packet.Particles, packet.CameraPosition, packet.View, packet.Projection);
     }
 
     /// <summary>
@@ -402,459 +382,55 @@ public partial class Game : Microsoft.Xna.Framework.Game, IParticleHost
     private static bool Reached(float previous, float now, float at) =>
         (previous < at && now >= at) || (now >= CycleLength && at < now - CycleLength);
 
-    private void UpdateParticleEmitters(float deltaTime)
-    {
-        for (int k = 0; k < _liveEmitterCount; ++k)
-        {
-            var emitterIndex = _liveEmitters[k];
-            ref var emitter = ref _particleEmitters[emitterIndex];
-            if (!emitter.IsActive)
-                continue;
-
-            if (!emitter.IsPositionDriven)
-                emitter.Position += emitter.Velocity * deltaTime;
-
-            var restarted = emitter.Restarted;
-            emitter.Restarted = false;
-            if (emitter.Ribbon is not null)
-            {
-                UpdateRibbonEmitter(ref emitter, emitterIndex, deltaTime, restarted);   // laid by distance, not rate
-                continue;
-            }
-
-            var from = emitter.HasLastPosition ? emitter.LastPosition : emitter.Position;
-            var to = emitter.Position;
-            emitter.AccumulatedEmissionTime += deltaTime;
-            while (emitter.AccumulatedEmissionTime >= emitter.EmissionFrequency)
-            {
-                // Time between this spawn and the end of the frame. Spread spawns along the path
-                // travelled this frame so fast emitters leave a continuous trail instead of clumps.
-                var remaining = emitter.AccumulatedEmissionTime - emitter.EmissionFrequency;
-                var f = deltaTime > 0 ? Math.Clamp(1f - remaining / deltaTime, 0f, 1f) : 1f;
-                SpawnBillboardParticle(in emitter, emitterIndex, Vector3.Lerp(from, to, f), deltaTime - remaining);
-                emitter.AccumulatedEmissionTime -= emitter.EmissionFrequency;
-            }
-            emitter.LastPosition = emitter.Position;
-            emitter.HasLastPosition = true;
-        }
-    }
-
-    private void SpawnBillboardParticle(in ParticleEmitter emitter, short emitterId)
-        => SpawnBillboardParticle(in emitter, emitterId, emitter.Position, 0f);
-
-    /// <param name="spawnPosition">Where the particle is born.</param>
-    /// <param name="elapsedBeforeSpawn">
-    /// Time within the current frame that had already passed when the particle was born. The
-    /// particle starts at Age = -elapsedBeforeSpawn, so the upcoming UpdateParticles call only
-    /// simulates the part of the frame it actually existed for.
-    /// </param>
-    private void SpawnBillboardParticle(in ParticleEmitter emitter, short emitterId, Vector3 spawnPosition, float elapsedBeforeSpawn)
-    {
-        if (_activeParticleCount >= _particles.Length)
-        {
-            return;
-        }
-
-        _particles[_activeParticleCount] = CreateParticle(in emitter, emitterId, spawnPosition, elapsedBeforeSpawn, ref _emitterRandom[emitterId]);
-        ++_activeParticleCount;
-    }
-
-    /// <summary>A new particle from the emitter's spawn settings, drawing its randomness from <paramref name="rng"/>.</summary>
-    private static Particle CreateParticle(in ParticleEmitter emitter, short emitterId, Vector3 spawnPosition, float elapsedBeforeSpawn, ref XorShiftRandom rng)
-    {
-        // Construct direction from emitter direction and spread.
-        // Rotate Vector3.Forward by theta yaw and then phi roll.
-        var theta = (rng.NextSingle() - 0.5f) * emitter.Spread;
-        if (emitter.EmitFromConeEdge)
-            theta = 0.5f * emitter.Spread;
-        var phi = rng.NextSingle() * MathHelper.TwoPi;
-        var cosTheta = MathF.Cos(theta);
-        var sinTheta = MathF.Sin(theta);
-        var cosPhi = MathF.Cos(phi);
-        var sinPhi = MathF.Sin(phi);
-        var direction = Vector3.TransformNormal(
-            new Vector3(
-                -sinTheta * sinPhi,
-                -sinTheta * cosPhi,
-                -cosTheta
-            ),
-            emitter.World
-        );
-
-        var speedRandomFactor = emitter.SpeedRandomness * (rng.NextSingle() - 0.5f);
-        var inheritedVelocity = emitter.Velocity * emitter.VelocityInheritanceFactor;
-        var rotationRandomFactor = emitter.RotationRandomness * (rng.NextSingle() - 0.5f);
-        var rotationSpeedRandomFactor = emitter.RotationSpeedRandomness * (rng.NextSingle() - 0.5f);
-        var sizeRandomFactor = emitter.SizeRandomness * (rng.NextSingle() - 0.5f);
-        var colorStart = emitter.Color.Evaluate(0);
-        var colorRandomFactorR = (short)rng.Next(-emitter.ColorRandomness.R, emitter.ColorRandomness.R);
-        var colorRandomFactorG = (short)rng.Next(-emitter.ColorRandomness.G, emitter.ColorRandomness.G);
-        var colorRandomFactorB = (short)rng.Next(-emitter.ColorRandomness.B, emitter.ColorRandomness.B);
-        var colorRandomFactorA = (short)rng.Next(-emitter.ColorRandomness.A, emitter.ColorRandomness.A);
-        var lifetimeRandomFactor = emitter.LifetimeRandomness * (rng.NextSingle() - 0.5f);
-        var speed = emitter.Speed.Evaluate(0) + speedRandomFactor;
-        // Only draw from the RNG when used, so other emitters keep their exact random sequence.
-        var sizeScale = emitter.SizeScaleRandomness > 0f ? 1f + emitter.SizeScaleRandomness * (rng.NextSingle() - 0.5f) : 1f;
-
-        var shapeOffset = direction;
-        if (emitter.ShapeRing)
-        {
-            // On the ring at the emission azimuth, so placement and aim are independent (and a
-            // zero-spread emitter still fills the ring). The sign keeps a tilted direction leaning
-            // away from the centre.
-            var outward = MathF.Sign(sinTheta) >= 0 ? 1f : -1f;
-            shapeOffset = Vector3.Normalize(Vector3.TransformNormal(new Vector3(-sinPhi * outward, -cosPhi * outward, 0f), emitter.World));
-        }
-
-        return new Particle
-        {
-            EmitterId = emitterId,
-            Position = spawnPosition + shapeOffset * emitter.ShapeRadius,
-            Direction = direction,
-            Speed = speed,
-            SpeedRandomFactor = speedRandomFactor,
-            InheritedVelocity = inheritedVelocity,
-            Rotation = emitter.Rotation + rotationRandomFactor,
-            RotationSpeed = emitter.RotationSpeed + rotationSpeedRandomFactor,
-            Size = emitter.Size.Evaluate(0) * sizeScale + sizeRandomFactor,
-            SizeRandomFactor = sizeRandomFactor,
-            SizeScale = sizeScale,
-            Color = new Color(
-                colorStart.R + colorRandomFactorR,
-                colorStart.G + colorRandomFactorG,
-                colorStart.B + colorRandomFactorB,
-                colorStart.A + colorRandomFactorA
-            ),
-            ColorRandomFactorR = colorRandomFactorR,
-            ColorRandomFactorG = colorRandomFactorG,
-            ColorRandomFactorB = colorRandomFactorB,
-            ColorRandomFactorA = colorRandomFactorA,
-            Lifetime = emitter.Lifetime + lifetimeRandomFactor,
-            // Interpolated spawning: born part-way through this frame, so the upcoming update only
-            // simulates the remainder (a partial first step; cf. Niagara "Interpolated Spawning").
-            Age = -elapsedBeforeSpawn,
-            Seed = rng.NextSingle() * 100f,
-            Orientation = direction,
-        };
-    }
-
-    private void UpdateParticles(float deltaTime)
-    {
-        _simulationTime += deltaTime;
-        // Every particle steps in parallel (Game.Jobs.cs), then the dead are removed here, each replaced by
-        // the last particle: the pool ends in the same order as removing them one by one while stepping.
-        var count = _activeParticleCount;
-        _simulateJob!.DeltaTime = deltaTime;
-        RunJob(_simulateJob, count);
-        for (int i = 0; i < count;)
-        {
-            if (_particleAlive[i])
-            {
-                ++i;
-                continue;
-            }
-            --count;
-            _particles[i] = _particles[count];
-            _particleAlive[i] = _particleAlive[count];
-        }
-        _activeParticleCount = count;
-        UpdateRibbons(deltaTime);
-    }
-
-    /// <summary>Ages a particle by one step and, while it lives, moves it and evaluates its curves.</summary>
-    /// <returns>False once the particle has outlived its lifetime.</returns>
-    private bool StepParticle(ref Particle particle, float deltaTime)
-    {
-        particle.Age += deltaTime;
-        if (particle.Age >= particle.Lifetime)
-            return false;
-        // Particles born mid-frame only existed for part of it (Age < deltaTime after the add).
-        var stepTime = MathF.Max(0f, MathF.Min(deltaTime, particle.Age));
-        ref var emitter = ref _particleEmitters[particle.EmitterId];
-        var normalizedAge = particle.Age / particle.Lifetime;
-
-        if (!particle.Resting)
-            IntegrateParticle(ref particle, in emitter, normalizedAge, stepTime);
-
-        particle.Size = emitter.Size.Evaluate(normalizedAge) * particle.SizeScale + particle.SizeRandomFactor;
-        var color = emitter.Color.Evaluate(normalizedAge);
-        particle.Color = new Color(
-            color.R + particle.ColorRandomFactorR,
-            color.G + particle.ColorRandomFactorG,
-            color.B + particle.ColorRandomFactorB,
-            color.A + particle.ColorRandomFactorA
-        );
-
-        particle.DistanceSquared = (particle.Position - _cameraPosition).LengthSquared();
-        return true;
-    }
-
-    private void IntegrateParticle(ref Particle particle, in ParticleEmitter emitter, float normalizedAge, float stepTime)
-    {
-        particle.Speed = emitter.Speed.Evaluate(normalizedAge) + particle.SpeedRandomFactor;
-        if (emitter.Drag > 0f)
-            particle.InheritedVelocity *= MathF.Exp(-emitter.Drag * stepTime);
-        if (emitter.TurbulenceStrength > 0f)
-        {
-            var samplePoint = particle.Position * emitter.TurbulenceFrequency
-                            + new Vector3(0f, emitter.TurbulenceScrollSpeed * emitter.TurbulenceFrequency * _simulationTime, 0f);
-            particle.TurbulenceVelocity += Noise.Field(samplePoint) * (emitter.TurbulenceStrength * stepTime);
-            if (emitter.Drag > 0f)
-                particle.TurbulenceVelocity *= MathF.Exp(-emitter.Drag * stepTime);
-        }
-        var velocity = particle.Bounced
-            ? particle.BounceVelocity + particle.TurbulenceVelocity
-            : particle.Direction * particle.Speed + particle.InheritedVelocity + particle.TurbulenceVelocity;
-        if (emitter.RadialPull != 0f)
-        {
-            // Proportional to the offset from the emitter axis, so it fades to nothing on the axis.
-            var axis = emitter.Direction;
-            var offset = particle.Position - emitter.Position;
-            velocity += (offset - Vector3.Dot(offset, axis) * axis) * emitter.RadialPull;
-        }
-        if (emitter.WorldAcceleration != Vector3.Zero)
-        {
-            velocity += emitter.WorldAcceleration * (particle.Bounced ? particle.Age - particle.BounceAge : particle.Age);
-            Vector3.Normalize(ref velocity, out particle.Orientation);
-            if (emitter.AlignmentBias > 0f)
-                particle.Orientation = Vector3.Normalize(Vector3.Lerp(particle.Orientation, emitter.Direction, emitter.AlignmentBias));
-        }
-
-        particle.Position += velocity * stepTime;
-        particle.Rotation += particle.RotationSpeed * stepTime;
-
-        if (emitter.GroundCollision && velocity.Y < 0f)
-        {
-            var rest = emitter.GroundHeight + particle.Size.Y * 0.35f;
-            if (particle.Position.Y < rest)
-            {
-                particle.Position.Y = rest;
-                var rebound = -velocity.Y * emitter.Bounce;
-                if (rebound > ParticleEmitter.BounceRestSpeed)
-                {
-                    // Restart ballistic flight from the contact: reflected, dampened velocity, with
-                    // gravity counted from this moment.
-                    var keep = 1f - emitter.BounceDampen;
-                    particle.BounceVelocity = new Vector3(velocity.X * keep, rebound, velocity.Z * keep);
-                    particle.BounceAge = particle.Age;
-                    particle.Bounced = true;
-                    particle.RotationSpeed *= keep;
-                }
-                else
-                {
-                    particle.Resting = true;
-                    particle.Age += emitter.CollisionLifetimeLoss * particle.Lifetime;
-                }
-            }
-        }
-    }
-
     /// <summary>
     /// After the scene: if any distortion particles are drawn, draws them into the post-process distortion
     /// buffer (they are not drawn in the scene pass).
     /// </summary>
     private void DrawDistortion()
     {
-        if (!_drawPacket.HasDistortion)
+        var packet = _drawPacket;
+        if (!packet.Particles.HasDistortion)
             return;
         _post.BeginDistortion();
-        DrawParticles(distortionPass: true);
-    }
-
-    private EffectTechnique? _spriteTechnique, _spriteDistortionTechnique;
-    private ParticleEffectParameters? _particleParameters;
-
-    /// <summary>The particle shader's per-draw parameters, looked up by name once (cf. Unity's Shader.PropertyToID).</summary>
-    private sealed class ParticleEffectParameters(Effect effect)
-    {
-        public readonly EffectParameter CameraForward = effect.Parameters["CameraForward"];
-        public readonly EffectParameter CameraPosition = effect.Parameters["CameraPosition"];
-        public readonly EffectParameter MaterialTable = effect.Parameters["MaterialTable"];
-        public readonly EffectParameter MaterialTexel = effect.Parameters["MaterialTexel"];
-        public readonly EffectParameter Ribbon = effect.Parameters["Ribbon"];
-        public readonly EffectParameter RibbonMaterial = effect.Parameters["RibbonMaterial"];
-        public readonly EffectParameter RibbonVolumeCenter = effect.Parameters["RibbonVolumeCenter"];
-        public readonly EffectParameter? SceneDepth = effect.Parameters["SceneDepth"];
-        public readonly EffectParameter? SceneTexel = effect.Parameters["SceneTexel"];
-        public readonly EffectParameter Cutouts = effect.Parameters["Cutouts"];
-        public readonly EffectParameter ShapeTexture = effect.Parameters["ShapeTexture"];
-        public readonly EffectParameter ViewProj = effect.Parameters["ViewProj"];
+        _particleRenderSystem!.DrawTranslucent(packet.Particles, packet.CameraPosition, packet.View, packet.Projection, distortionPass: true);
     }
 
     /// <summary>
     /// The frame's particle draw data, into the render packet (game thread): the pool sorted back to front,
-    /// the draws ordered into runs (Game.DrawOrder.cs), the particles gathered by run (opaque meshes,
-    /// translucent particles and the distortion pass all draw from it), and the sprite, ribbon and mesh
-    /// vertices built, for one upload each on the render thread.
+    /// the draws ordered into runs and the particles gathered by run (opaque meshes, translucent particles
+    /// and the distortion pass all draw from them), and the sprite, ribbon and mesh vertices built, for one
+    /// upload each on the render thread.
     /// </summary>
-    private void PrepareParticleDraws()
+    private void PrepareParticleDraws(ParticlePacket packet)
     {
-        if (_batchListsStale)
+        if (_batchStore.Stale)
             throw new InvalidOperationException("Emitters registered after load: their batches' render settings would change under the render thread.");
-        SortParticlesBackToFront();
-        AddRibbonBounds();
-        OrderDraws();
-        BucketParticlesByRun();
-        BuildSpriteVertices();
-        MarkJoinedRuns();
-        BuildRibbonRuns();
-        BuildMeshInstances();
-    }
-
-    /// <param name="distortionPass">
-    /// False: the scene pass, every emitter except distortion ones. True: only distortion emitters,
-    /// drawn as screen-space UV offsets with additive blending into the bound distortion buffer.
-    /// </param>
-    private void DrawParticles(bool distortionPass = false)
-    {
-        if (_particleEffect == null || _particleVertexBuffer == null || _particleVertexBuffers == null)
-        {
-            return;
-        }
-
-        GraphicsDevice.BlendState = distortionPass ? PostProcessStack.DistortionBlend : BlendState.AlphaBlend;
-        // Translucent particles test depth but don't write it (Unity particle shaders' ZTest on / ZWrite
-        // off, Unreal translucency), so opaque geometry in front hides them.
-        GraphicsDevice.DepthStencilState = DepthStencilState.DepthRead;
-
-        var packet = _drawPacket;
-        _particleParameters!.CameraPosition.SetValue(packet.CameraPosition);
-        _particleParameters!.CameraForward.SetValue(packet.View.Forward);
-        _particleParameters!.ViewProj.SetValue(packet.View * packet.Projection);
-        _particleParameters!.SceneDepth?.SetValue(_post.SceneDepth);
-        _particleParameters!.SceneTexel?.SetValue(new Vector2(1f / _post.SceneDepth.Width, 1f / _post.SceneDepth.Height));
-        Lighting.Apply(_particleEffect);
-        _lightTextures.Apply(_particleEffect);
-        _lightingVolume.Apply(_particleEffect);
-        BindSpriteMaterials(distortionPass);
-
-        // One draw per run of adjacent plain sprites (Game.Materials.cs); single-layer sprites, ribbons and
-        // meshes draw on their own, in their place in the order.
-        var pass = distortionPass ? RunPass.Distortion : RunPass.Translucent;
-        for (int run = 0; run < packet.RunCount; ++run)
-        {
-            if (packet.RunPass[run] != pass)
-                continue;
-            var batch = packet.RunBatch[run];
-            var first = _batchFirstEmitter[batch];
-            ref readonly var emitter = ref _batchRenderSettings[batch];
-            if (emitter.Ribbon is not null)
-            {
-                if (!distortionPass)
-                {
-                    DrawRibbonRun(run, in emitter);
-                    BindSpriteMaterials(distortionPass);
-                }
-                continue;
-            }
-            if (_emitterMeshes[first] is { } meshSet)
-            {
-                // Opaque meshes were drawn with the opaque geometry; translucent ones take their turn here.
-                if (!distortionPass)
-                {
-                    DrawMeshParticles(run, in emitter, meshSet);
-                    GraphicsDevice.DepthStencilState = DepthStencilState.DepthRead;
-                    // The mesh effect's passes set sampler states of their own (point filtering on slot
-                    // 0), which the sprite mask would otherwise inherit.
-                    BindSpriteMaterials(distortionPass);
-                }
-                continue;
-            }
-
-            var start = packet.RunVertexStart[run];
-            var count = packet.RunVertexCount[run];
-            while (run + 1 < packet.RunCount && packet.RunJoinsPrevious[run + 1])
-                count += packet.RunVertexCount[++run];
-            if (count == 0)
-                continue;
-            if (emitter.SingleLayer)
-            {
-                // First particle to cover a pixel wins; later ones are rejected by the stencil
-                // (stencil "no double blending", as for overlapping translucent planar shadows).
-                GraphicsDevice.DepthStencilState = NextSingleLayerStencil();
-            }
-            _particleVertexBuffers[1] = new VertexBufferBinding(_particleVertexBuffer, start, 1);
-            _spriteCutouts.DrawInstanced(_particleEffect, _particleVertexBuffers, count);
-            if (emitter.SingleLayer)
-                GraphicsDevice.DepthStencilState = DepthStencilState.DepthRead;
-        }
-    }
-
-    /// <summary>Sets the sprite technique, the material table and the sprite atlas (after a ribbon changed them).</summary>
-    private void BindSpriteMaterials(bool distortionPass)
-    {
-        _particleEffect!.CurrentTechnique = distortionPass ? _spriteDistortionTechnique : _spriteTechnique;
-        _particleParameters!.MaterialTable.SetValue(_materialTable);
-        _particleParameters!.MaterialTexel.SetValue(new Vector2(1f / MaterialTexels, 1f / Math.Max((int)_batchCount, 1)));
-        // Through the effect parameter: EffectPass.Apply rebinds the effect's textures from it.
-        _particleParameters!.ShapeTexture.SetValue(_spriteAtlas.Texture);
-        GraphicsDevice.SamplerStates[0] = SamplerState.LinearClamp;
-    }
-
-    // Each single-layer draw gets its own stencil value, so it rejects only its own overlaps and still
-    // layers normally over the others. There are 255 values (0 is the cleared one): past that, the stencil
-    // is cleared and the values start over, which is safe because each draw's claims only matter to
-    // itself. The states are created once, on first use.
-    private readonly DepthStencilState?[] _singleLayerStencils = new DepthStencilState?[255];
-    private int _singleLayerStencilsUsed;
-
-    private DepthStencilState NextSingleLayerStencil()
-    {
-        if (_singleLayerStencilsUsed == _singleLayerStencils.Length)
-        {
-            GraphicsDevice.Clear(ClearOptions.Stencil, Vector4.Zero, 1f, 0);
-            _singleLayerStencilsUsed = 0;
-        }
-        var slot = _singleLayerStencilsUsed++;
-        return _singleLayerStencils[slot] ??= new DepthStencilState
-        {
-            DepthBufferEnable = true,                   // hidden by opaque geometry in front, like other particles
-            DepthBufferWriteEnable = false,
-            StencilEnable = true,
-            StencilFunction = CompareFunction.NotEqual, // pixel not yet claimed by this draw
-            StencilPass = StencilOperation.Replace,     // claim it
-            StencilFail = StencilOperation.Keep,
-            StencilDepthBufferFail = StencilOperation.Keep, // an occluded pixel isn't claimed
-            StencilMask = 0xFF,
-            StencilWriteMask = 0xFF,
-            ReferenceStencil = slot + 1,                // 1..255; 0 is the cleared value
-        };
+        _drawOrderSystem.Order(packet);
+        _particleVertexSystem.BuildSprites(packet);
+        _particleVertexSystem.MarkJoinedRuns(packet);
+        _ribbonSystem.Build(packet);
+        _particleVertexSystem.BuildMeshInstances(packet);
     }
 
     // ---------------------------------------------------------------- IParticleHost
 
     public short AddEmitter(in ParticleEmitter emitter)
     {
-        if (_nextEmitterId >= MaxEmitters)
-            throw new InvalidOperationException($"Out of emitter slots ({MaxEmitters}); raise {nameof(MaxEmitters)}.");
-        var id = _nextEmitterId++;
-        _particleEmitters[id] = emitter;
-        AssignBatch(id, in emitter);
-        AssignInstance(id);
-        _emitterRandom[id] = EmitterRandom(id);
+        var id = _particleStore.AddEmitter(in emitter);
+        _batchStore.Assign(id, in emitter);
         if (emitter.Ribbon is { } ribbon)
-            ReserveRibbon(id, ribbon);
+            _ribbonStore.Reserve(id, ribbon);
         return id;
     }
 
-    public ref ParticleEmitter Emitter(short id) => ref _particleEmitters[id];
-
-    /// <summary>The start of emitter <paramref name="id"/>'s random sequence: the same every run.</summary>
-    private static XorShiftRandom EmitterRandom(short id) => new(unchecked(ParticleSeed * 65599 + id));
+    public ref ParticleEmitter Emitter(short id) => ref _particleStore.Emitters[id];
 
     public int DecalMask(string asset) => _decalAtlas.Slot(asset);
 
-    public void Burst(short emitterIndex, int count, Vector3 position, Vector3 direction, Vector3 velocity)
-    {
-        ref var emitter = ref _particleEmitters[emitterIndex];
-        if (emitter.Ribbon is not null)
-            throw new NotSupportedException("Ribbon emitters are fed by moving them while they emit, or laid whole with BurstStrip.");
-        emitter.Position = position;
-        emitter.Direction = direction;
-        emitter.Velocity = velocity;
-        for (int i = 0; i < count; ++i)
-            SpawnBillboardParticle(in emitter, emitterIndex);
-    }
+    public void Burst(short emitterIndex, int count, Vector3 position, Vector3 direction, Vector3 velocity) =>
+        _particleSimulationSystem.Burst(emitterIndex, count, position, direction, velocity);
+
+    public void BurstStrip(short emitterId, ReadOnlySpan<Vector3> points) => _ribbonSystem.BurstStrip(emitterId, points);
 
     /// <summary>
     /// The campfires' log model and the strike targets: opaque, so drawn before the particles. One

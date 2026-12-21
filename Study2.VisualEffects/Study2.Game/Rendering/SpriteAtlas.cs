@@ -5,7 +5,7 @@ namespace Study2.Game.Rendering;
 
 /// <summary>
 /// Sprite shape masks packed into one texture at load, so sprites with different masks can share one draw
-/// (each sprite's material says which part of the atlas is its mask; see Game.Materials.cs). Texels are
+/// (each sprite's material says which part of the atlas is its mask; see ParticleRenderStore). Texels are
 /// copied exactly, each mask with a border of its own edge texels repeated, so a bilinear read near an edge
 /// (or a few texels past it, as the mask-bump and distortion taps reach) returns what clamping the mask
 /// alone returned. Masks are placed on shelves (rows) tallest first. Atlases of the sprites a scene uses,

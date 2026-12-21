@@ -1,5 +1,4 @@
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Study2.Game.Particles;
 
 namespace Study2.Game;
@@ -21,27 +20,29 @@ public partial class Game
     /// </summary>
     private void Prewarm()
     {
-        var emitters = (ParticleEmitter[])_particleEmitters.Clone();
-        var simulationTime = _simulationTime;
-        RebuildLiveLists(everything: true);   // every pooled instance: their first draws would otherwise set up state mid-game
+        var store = _particleStore;
+        var emitters = (ParticleEmitter[])store.Emitters.Clone();
+        var simulationTime = store.SimulationTime;
+        _effectLifecycleSystem.RebuildLiveLists(everything: true);   // every pooled instance: their first draws would otherwise set up state mid-game
 
-        for (short id = 0; id < _nextEmitterId; ++id)
+        for (short id = 0; id < store.EmitterCount; ++id)
         {
-            ref var emitter = ref _particleEmitters[id];
+            ref var emitter = ref store.Emitters[id];
             if (!emitter.IsActive)
                 continue;
             if (emitter.Ribbon is { } ribbon)
             {
                 // A short strip, so the ribbon build and draw paths run too.
-                var strip = BeginStrip(id, ribbon);
+                var strip = _ribbonSystem.BeginStrip(id, ribbon);
                 for (int i = 0; i < PrewarmParticlesPerEmitter; ++i)
-                    LayRibbonPoint(strip, in emitter, id, emitter.Position + Vector3.Right * (i * ribbon.PointSpacing), 0f, ribbon.PointSpacing);
+                    _ribbonSystem.LayPoint(strip, in emitter, id, emitter.Position + Vector3.Right * (i * ribbon.PointSpacing), 0f, ribbon.PointSpacing);
                 continue;
             }
             for (int i = 0; i < PrewarmParticlesPerEmitter; ++i)
-                SpawnBillboardParticle(in emitter, id);
+                _particleSimulationSystem.Spawn(in emitter, id);
         }
-        UpdateParticles(1f / 60f);
+        _particleSimulationSystem.Step(1f / 60f);
+        _ribbonSystem.Step(1f / 60f);
 
         UpdateCamera();
         PrewarmFrame();
@@ -49,23 +50,20 @@ public partial class Game
         PrewarmFrame();
         Deferred = false;
 
-        _activeParticleCount = 0;
-        for (int strip = 0; strip < _ribbonStripsReserved; ++strip)
+        store.ActiveCount = 0;
+        for (int strip = 0; strip < _ribbonStore.StripsReserved; ++strip)
         {
-            _stripCount[strip] = 0;
-            _stripAttached[strip] = false;
+            _ribbonStore.StripCount[strip] = 0;
+            _ribbonStore.StripAttached[strip] = false;
         }
-        for (short id = 0; id < _nextEmitterId; ++id)
-        {
-            _emitterActiveStrip[id] = -1;
-            _emitterNextStrip[id] = 0;
-        }
+        for (short id = 0; id < store.EmitterCount; ++id)
+            _ribbonStore.ResetEmitter(id);
         PrewarmFrame();
-        Array.Copy(emitters, _particleEmitters, emitters.Length);
-        for (short id = 0; id < _nextEmitterId; ++id)
-            _emitterRandom[id] = EmitterRandom(id);   // as registered: prewarming draws nothing for real
-        _simulationTime = simulationTime;
-        RebuildLiveLists();
+        Array.Copy(emitters, store.Emitters, emitters.Length);
+        for (short id = 0; id < store.EmitterCount; ++id)
+            store.EmitterRandom[id] = ParticleStore.InitialRandom(id);   // as registered: prewarming draws nothing for real
+        store.SimulationTime = simulationTime;
+        _effectLifecycleSystem.RebuildLiveLists();
     }
 
     /// <summary>Prepares a frame and draws it at once, as the two threads would a frame apart.</summary>

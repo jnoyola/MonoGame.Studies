@@ -40,8 +40,17 @@ public partial class Game
 
     private void NextCamera() => _cameraMode = (CameraMode)(((int)_cameraMode + 1) % CameraModeCount);
 
-    /// <summary>Places the camera for the current mode; the chase cameras follow their fireball every frame.</summary>
+    /// <summary>
+    /// Places the camera for the current mode (the chase cameras follow their fireball every frame), and
+    /// tells the particles where it is.
+    /// </summary>
     private void UpdateCamera()
+    {
+        PlaceCamera();
+        _particleStore.ViewPosition = _cameraPosition;
+    }
+
+    private void PlaceCamera()
     {
         Vector3 target;
         if (CrowdShown)

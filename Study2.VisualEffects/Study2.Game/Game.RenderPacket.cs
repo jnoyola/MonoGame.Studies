@@ -13,7 +13,7 @@ namespace Study2.Game;
 /// sprite, ribbon and mesh vertices built, the lights and decals binned, the flame quads, the logs. The render
 /// thread (MonoGame's main thread, which owns the OpenGL context) meanwhile uploads and draws the frame
 /// before from the other packet, and reads nothing else that the simulation changes: emitter render
-/// settings are copied per batch at load (<see cref="_batchRenderSettings"/>), and textures, meshes and
+/// settings are copied per batch at load (<see cref="BatchStore.RenderSettings"/>), and textures, meshes and
 /// shaders are loaded once. So the frame costs the longer of the two threads rather than their sum, one
 /// frame later on screen. Two packets, allocated at load and reused: nothing is allocated per frame. This
 /// is the shape of Unreal's game thread handing its primitives' dynamic data to the render thread a frame
@@ -56,42 +56,14 @@ public partial class Game
         public readonly PointLightList Lights = new();
         public readonly DecalList Decals = new(decalAtlas);
 
-        /// <summary>The lit particles' bounds, padded (the translucency lighting volume's), empty if none.</summary>
-        public Vector3 LitMin, LitMax;
-
-        // Particle vertices, one upload each.
-        public readonly ParticleVertex[] SpriteVertices = new ParticleVertex[MaxParticles];
-        public int SpriteVertexCount;
-        public readonly RibbonVertex[] RibbonVertices = new RibbonVertex[MaxRibbonVertices];
-        public int RibbonVertexCount;
-        public readonly MeshParticleVertex[] MeshInstances = new MeshParticleVertex[MeshInstanceBufferCapacity];
-        public int MeshInstanceCount;
-
-        // The particle draw runs (Game.DrawOrder.cs), in order, with their ranges of the vertices above.
-        public int RunCount;
-        public readonly RunPass[] RunPass = new RunPass[MaxRuns];
-        public readonly short[] RunBatch = new short[MaxRuns];
-        public readonly int[] RunVertexStart = new int[MaxRuns];
-        public readonly int[] RunVertexCount = new int[MaxRuns];
-        public readonly int[] RunRibbonStart = new int[MaxRuns];
-        public readonly int[] RunRibbonCount = new int[MaxRuns];
-        public readonly int[] RunMeshStart = new int[MaxRuns];   // the run's range of MeshInstances
-        public readonly int[] RunMeshCount = new int[MaxRuns];
-        /// <summary>Whether a run draws with the one before it (adjacent plain sprites; Game.Materials.cs).</summary>
-        public readonly bool[] RunJoinsPrevious = new bool[MaxRuns];
-        /// <summary>Each run's volume normal (xyz centre, w radius; zero for none), from its batch's first emitter.</summary>
-        public readonly Vector4[] RunVolumeNormal = new Vector4[MaxRuns];
-        public bool HasDistortion;
+        /// <summary>The particles' vertices and draw runs.</summary>
+        public readonly ParticlePacket Particles = new();
 
         // The rest of the scene that moves.
         public readonly FlameList Flames = new(slots);
         public readonly Matrix[] LogWorlds = new Matrix[slots];
         public int LogCount;
         public int TargetMarkerCount;
-
-        // For the HUD: what this frame drew.
-        public int ParticleCount;
-        public int TranslucentRuns;
     }
 
     private RenderPacket _preparePacket = null!;   // the game thread's: the frame being simulated and prepared
@@ -109,8 +81,8 @@ public partial class Game
 
     private void CreateRenderPackets()
     {
-        _preparePacket = new RenderPacket(_decalAtlas, _pool.Length);
-        _drawPacket = new RenderPacket(_decalAtlas, _pool.Length);
+        _preparePacket = new RenderPacket(_decalAtlas, _slots.Length);
+        _drawPacket = new RenderPacket(_decalAtlas, _slots.Length);
     }
 
     /// <summary>
@@ -164,57 +136,22 @@ public partial class Game
         packet.CrowdGrid = CrowdShown;
         packet.TargetMarkerCount = _targetMarkerCount;
 
-        PrepareParticleDraws();
+        PrepareParticleDraws(packet.Particles);
         packet.Lights.Prepare(_cameraView, _cameraProjection, width, height);
         packet.Decals.Prepare(_cameraView, _cameraProjection, width, height);
-        LitParticleBounds(out packet.LitMin, out packet.LitMax);
+        _drawOrderSystem.LitBounds(LitSpriteReach, out packet.Particles.LitMin, out packet.Particles.LitMax);
 
+        var live = _effectStore.LiveSlots;
         packet.Flames.Clear();
-        for (int i = 0; i < _playingSlotCount; ++i)
-            _pool[_liveSlots[i]].AddFlames(packet.Flames, _cameraPosition, _cameraView);
+        for (int i = 0; i < _effectStore.PlayingSlotCount; ++i)
+            _slots[live[i]].AddFlames(packet.Flames, _cameraPosition, _cameraView);
         packet.LogCount = 0;
-        for (int i = 0; i < _playingSlotCount; ++i)
+        for (int i = 0; i < _effectStore.PlayingSlotCount; ++i)
         {
-            var slot = _pool[_liveSlots[i]];
+            var slot = _slots[live[i]];
             if (slot.HasLogs)
                 packet.LogWorlds[packet.LogCount++] = LogsWorld(slot.Ground);
         }
-        packet.ParticleCount = _activeParticleCount;
-    }
-
-    /// <summary>
-    /// The lit particles' bounds, for the lighting volume: the union of the lit emitters' bounds (from
-    /// <see cref="PrepareParticleDraws"/>), padded by the sprites' reach; empty (min above max) if none.
-    /// </summary>
-    private void LitParticleBounds(out Vector3 min, out Vector3 max)
-    {
-        min = new Vector3(float.MaxValue);
-        max = new Vector3(float.MinValue);
-        for (int k = 0; k < _liveEmitterCount; ++k)
-        {
-            var id = _liveEmitters[k];
-            if (!_emitterShown[id] || !_particleEmitters[id].Lit || !HasBounds(id))
-                continue;
-            min = Vector3.Min(min, _emitterMin[id]);
-            max = Vector3.Max(max, _emitterMax[id]);
-        }
-        if (min.X <= max.X)
-        {
-            min -= new Vector3(LitSpriteReach);
-            max += new Vector3(LitSpriteReach);
-        }
-    }
-
-    /// <summary>The packet's particle vertices to the GPU, one upload each (render thread).</summary>
-    private void UploadParticleVertices(RenderPacket packet)
-    {
-        // Each discards the last frame's (buffer renaming: the driver hands back fresh memory instead of
-        // waiting for the GPU, cf. D3D's WRITE_DISCARD, GL orphaning).
-        if (packet.SpriteVertexCount > 0)
-            _particleVertexBuffer!.SetData(packet.SpriteVertices, 0, packet.SpriteVertexCount, SetDataOptions.Discard);
-        if (packet.RibbonVertexCount > 0)
-            _ribbonVertexBuffer!.SetData(packet.RibbonVertices, 0, packet.RibbonVertexCount, SetDataOptions.Discard);
-        if (packet.MeshInstanceCount > 0)
-            _meshInstanceBuffer!.SetData(packet.MeshInstances, 0, packet.MeshInstanceCount, SetDataOptions.Discard);
+        packet.Particles.ParticleCount = _particleStore.ActiveCount;
     }
 }

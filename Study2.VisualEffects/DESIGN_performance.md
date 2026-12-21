@@ -478,6 +478,28 @@ alternative.
   where it can be read; a linear-depth target of its own where it can't (CryEngine 2).
 - **Not done:** Revisit when MonoGame can sample depth or run compute shaders (compute is planned for 4.0).
 
+## Code structure
+
+### Engine code as stores and systems
+- **What:** The effects engine is two kinds of class. Stores hold the collections that last: flat arrays
+  and simple accessors, with setup at load but no per-frame logic (particles and emitters, ribbon strips,
+  batches, the effect pools and live lists, the particle renderer's resources). Systems do the per-frame
+  work over the stores and keep nothing between frames but scratch (effect lifecycle, particle simulation,
+  ribbons, draw order, vertex building, rendering). What one step of a frame hands the next is plain data
+  named for what it is: the frame's draw lists, and the render packet the render thread draws from. Each
+  system takes the stores and frame data it reads and writes in its constructor.
+  The game creates them once and calls each system in order; what the game's effects do stays in the
+  game, keyed by pool index, so the engine has no game types.
+- **Why:** The frame is passes over the same shared arrays (simulation, sorting and vertex building all
+  read the particles), and one class split across files gave every pass access to every field, with
+  nothing saying what each one owns or needs. Separate classes state it, and can move into a library.
+  The arrays stay flat and the loops stay over them, so the split costs nothing per frame.
+- **Precedent:** Unity Entities and Bevy: data in components and resources, behaviour in systems run in
+  order. Overwatch's ECS: systems hold no state, data lives in components and singletons.
+- **Difference:** The standard alternative is a subsystem or server per feature that owns its data behind
+  an interface (Godot's servers, Unreal's subsystems). That fits private data; here most passes need the
+  same particle arrays, so shared stores fit better.
+
 ## Sources
 - Iain Cantlay, "High-Speed, Off-Screen Particles" (GPU Gems 3, ch. 23)
 - Unreal Engine documentation: separate translucency and its screen percentage
@@ -536,3 +558,7 @@ alternative.
 - Christian Gyrling, "Parallelizing the Naughty Dog Engine Using Fibers" (GDC 2015)
 - Unreal Engine documentation: Lit Translucency (the translucency lighting volume and its lighting modes)
 - Ravi Ramamoorthi and Pat Hanrahan, "An Efficient Representation for Irradiance Environment Maps" (SIGGRAPH 2001)
+- [Unity Entities: Systems](https://docs.unity3d.com/Packages/com.unity.entities@1.0/manual/systems-intro.html)
+- [Bevy: Resources](https://docs.rs/bevy/latest/bevy/ecs/system/struct.Res.html)
+- Timothy Ford, "Overwatch Gameplay Architecture and Netcode" (GDC 2017)
+- [Godot Engine: Optimization using Servers](https://docs.godotengine.org/en/stable/tutorials/performance/using_servers.html)

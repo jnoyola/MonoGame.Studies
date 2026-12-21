@@ -14,7 +14,8 @@ namespace Study2.Game;
 /// filled from the centre (R), as the load for performance work, as Study 1 packed 1000 animated
 /// characters. Any one kind of effect can play alone everywhere (E) to single out its cost. Changing
 /// either spawns the effects of the places that start playing and stops those of the places that end
-/// (Game.EffectPools.cs): what a stopped effect has in flight plays out.
+/// (<see cref="EffectLifecycleSystem"/>): what a stopped effect has in flight plays out. Each pooled
+/// instance's behaviour is an <see cref="EffectSlot"/>, at the instance's index in the pools.
 /// </summary>
 public partial class Game
 {
@@ -54,6 +55,9 @@ public partial class Game
     private static readonly Vector3 CrowdLightningStart = new(0f, 1.5f, -3f);
     private static readonly Vector3[] CrowdLightningTargets = [new(1.5f, 1.2f, -0.5f), new(-1.5f, 1.2f, 1f), new(1f, 1.2f, 2.5f)];
 
+
+    // Each pooled instance's behaviour, by its index in the pools (EffectStore).
+    private EffectSlot[] _slots = [];
 
     // The places: the showcase's, then the crowd's (nearest the centre first); each one's playing
     // effect (its instance in the pool), or -1.
@@ -104,10 +108,12 @@ public partial class Game
         var crowdCount = new int[EffectKindCount + 1];
         for (int p = 0; p < _places.Length; ++p)
             ++(p < showcase.Length ? showcaseCount : crowdCount)[(int)_places[p].Kind];
-        var capacity = new int[EffectKindCount + 1];
+        var capacity = new int[EffectKindCount + 1];   // none of All, kind 0
         for (int kind = 1; kind <= EffectKindCount; ++kind)
             capacity[kind] = Math.Max(showcaseCount[kind], crowdCount[kind]);
-        CreatePools(capacity, CreateSlot);
+        _slots = new EffectSlot[capacity.Sum()];
+        _effectStore.Build(capacity, _particleStore, _batchStore, (kind, slot) => _slots[slot] = CreateSlot((ShowcaseEffect)kind));
+        _effectLifecycleSystem.Initialize();
         ApplyEffectSettings();
     }
 
@@ -200,13 +206,18 @@ public partial class Game
         {
             if (_placeSlot[p] >= 0 && !Plays(p, crowd))
             {
-                StopEffect(_placeSlot[p]);
+                _effectLifecycleSystem.Stop(_placeSlot[p]);
                 _placeSlot[p] = -1;
             }
         }
         for (int p = 0; p < _places.Length; ++p)
-            if (_placeSlot[p] < 0 && Plays(p, crowd))
-                _placeSlot[p] = SpawnEffect(in _places[p]);
+        {
+            if (_placeSlot[p] >= 0 || !Plays(p, crowd))
+                continue;
+            var slot = _effectLifecycleSystem.Spawn((int)_places[p].Kind);
+            _slots[slot].Spawn(in _places[p]);
+            _placeSlot[p] = slot;
+        }
         _targetMarkerCount = crowd == 0 ? _targetMarkers.Capacity : 0;   // the crowd's strikes hit open ground
         if (crowd > 0)
             FrameCrowd();
@@ -222,7 +233,7 @@ public partial class Game
     {
         for (int p = 0; p < _showcasePlaceCount; ++p)
             if (_places[p].Kind == kind && _placeSlot[p] >= 0)
-                return ((ProjectileSlot)_pool[_placeSlot[p]]).Effect;
+                return ((ProjectileSlot)_slots[_placeSlot[p]]).Effect;
         return null;
     }
 
@@ -331,9 +342,10 @@ public partial class Game
     }
 
     /// <summary>
-    /// A pooled instance of one kind of effect (Game.EffectPools.cs), fired on the shared cycle at its place's
-    /// phase. Built once at load, registering its emitters; each spawn resets and places it. The phases run
-    /// in a fixed order each frame (fire, update; after the particles, late update, lights, decals, flames).
+    /// What a pooled instance of one kind of effect does (its emitters, its entity and its place in the live
+    /// lists are <see cref="EffectStore"/>'s): fired on the shared cycle at its place's phase. Built once at
+    /// load, registering its emitters; each spawn resets and places it. The phases run in a fixed order each
+    /// frame (fire, update; after the particles, late update, lights, decals, flames).
     /// </summary>
     private abstract class EffectSlot(ShowcaseEffect kind)
     {
@@ -343,13 +355,6 @@ public partial class Game
 
         /// <summary>Where the effect stands, at ground level.</summary>
         public Vector3 Ground { get; private set; }
-
-        /// <summary>The draw-order instance its emitters belong to (Game.DrawOrder.cs).</summary>
-        public int Instance { get; set; } = -1;
-
-        /// <summary>Its emitters: registered together, so consecutive ids.</summary>
-        public short FirstEmitter { get; set; }
-        public int EmitterCount { get; set; }
 
         /// <summary>When it fires in the cycle; NaN for effects that run continuously.</summary>
         protected virtual float TriggerTime => float.NaN;

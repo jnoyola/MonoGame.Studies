@@ -2,7 +2,7 @@
 #include "Lighting.fxh"
 
 DECLARE_TEXTURE(ShapeTexture, 0);   // shape masks (R): the sprite atlas, or a ribbon's own mask
-// The material table (Game.Materials.cs): a row of MATERIAL_TEXELS float4s per material, read with exact
+// The material table (ParticleRenderStore.cs): a row of MATERIAL_TEXELS float4s per material, read with exact
 // texel lookups. Each sprite carries its material's number, so sprites of any template share a draw.
 texture MaterialTable;
 sampler2D MaterialSampler = sampler_state
@@ -51,7 +51,7 @@ cbuffer Parameters : register(b0)
 #define VOLUME_SAMPLING
 #include "TranslucencyVolume.fxh"
 
-// The material table's columns (Game.Materials.cs MaterialTexels).
+// The material table's columns (ParticleRenderStore.MaterialTexels).
 #define MATERIAL_BASE 0      // emissive, emissive opacity, lit, soft distance
 #define MATERIAL_MASK 1      // the mask's atlas rect: xy offset, zw scale (zw = 0: no mask)
 #define MATERIAL_SHAPE 2     // mask variants, alpha clip (single layer), heat bands, incandescence
