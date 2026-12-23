@@ -1,0 +1,78 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Study3.Game.Input;
+
+namespace Study3.Game;
+
+/// <summary>
+/// On-screen prompts for the device in use (they switch the moment the player picks up the other one, as
+/// the Xbox and PlayStation guidelines require), and the study's toggles. Text is rebuilt only when
+/// the device or sprint mode changes.
+/// </summary>
+public sealed class Hud(PlayerControls controls)
+{
+    private bool _built;
+    private InputDevice _builtDevice;
+    private bool _builtToggles;
+    private string _prompts = "";
+    private readonly string[] _toggleOn = Build(true);
+    private readonly string[] _toggleOff = Build(false);
+
+    private static string[] Build(bool on)
+    {
+        var lines = new string[StudyToggle.Count];
+        for (int i = 0; i < lines.Length; ++i)
+            lines[i] = $"{i + 1}  {StudyToggle.Names[i]}: {(on ? "on" : "off")}";
+        return lines;
+    }
+
+    public void Draw(SpriteBatch batch, SpriteFont font, Texture2D white, Rectangle screen, bool[] toggles)
+    {
+        var s = controls.Store;
+        var togglesSprint = controls.SprintToggles;
+        if (!_built || s.ActiveDevice != _builtDevice || togglesSprint != _builtToggles)
+        {
+            _built = true;
+            _builtDevice = s.ActiveDevice;
+            _builtToggles = togglesSprint;
+            _prompts = BuildPrompts(s.ActiveDevice, togglesSprint);
+        }
+
+        // Prompts along the bottom.
+        var size = font.MeasureString(_prompts);
+        var position = new Vector2(screen.Center.X - size.X / 2f, screen.Bottom - size.Y - 18f);
+        batch.Draw(white, new Rectangle((int)position.X - 12, (int)position.Y - 6, (int)size.X + 24, (int)size.Y + 12), Color.Black * 0.35f);
+        batch.DrawString(font, _prompts, position, Color.White);
+
+        // Study toggles, top right.
+        var lineHeight = font.LineSpacing;
+        for (int i = 0; i < toggles.Length; ++i)
+        {
+            var line = toggles[i] ? _toggleOn[i] : _toggleOff[i];
+            var width = font.MeasureString(line).X;
+            batch.DrawString(font, line, new Vector2(screen.Right - width - 16f, 12f + i * lineHeight), toggles[i] ? Color.White : new Color(255, 200, 120));
+        }
+    }
+
+    private string BuildPrompts(InputDevice device, bool sprintToggles)
+    {
+        string Name(int action)
+        {
+            var index = controls.Store.FindBinding(action, device);
+            return index < 0 ? "" : ControlNames.Name(in controls.Store.Bindings[index]);
+        }
+        var parts = new List<string>
+        {
+            $"{Name(controls.Move)}  Move",
+            $"{Name(controls.Look)}  Look",
+            $"{Name(controls.Jump)}  Jump",
+            $"{Name(controls.Sprint)}  Sprint{(sprintToggles ? " (toggle)" : "")}",
+        };
+        var walk = Name(controls.Walk);
+        if (walk.Length > 0)
+            parts.Add($"{walk}  Walk");
+        parts.Add($"{Name(controls.Respawn)}  Respawn");
+        parts.Add($"{Name(controls.Exit)}  Exit");
+        return string.Join("      ", parts);
+    }
+}

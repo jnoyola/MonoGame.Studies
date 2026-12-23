@@ -40,3 +40,5 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+# MonoGame.AgentTools captures and sessions (checked locally, never committed)
+.agenttools/

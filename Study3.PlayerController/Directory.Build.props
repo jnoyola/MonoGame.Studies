@@ -1,0 +1,17 @@
+<Project>
+
+  <!--
+    Profile: the Release build with the measurement tools compiled in, so performance numbers come from
+    optimized code (cf. Unity's Development Build, Unreal's Test configuration). Release itself ships
+    without them.
+  -->
+  <PropertyGroup>
+    <Configurations>Debug;Release;Profile</Configurations>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Profile'">
+    <Optimize>true</Optimize>
+    <AgentToolsEnabled>true</AgentToolsEnabled>
+  </PropertyGroup>
+
+</Project>

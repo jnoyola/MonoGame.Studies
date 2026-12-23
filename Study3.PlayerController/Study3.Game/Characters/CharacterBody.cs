@@ -1,0 +1,41 @@
+using Microsoft.Xna.Framework;
+
+namespace Study3.Game.Characters;
+
+/// <summary>What a character asks to do in one simulation step, from input or AI.</summary>
+public struct CharacterCommand
+{
+    /// <summary>Desired direction on the ground plane (X, Z), length 0..1: analog sticks walk slower.</summary>
+    public Vector2 Move;
+    public bool JumpPressed;
+    public bool JumpHeld;
+    public bool Sprint;
+    public bool Walk;
+}
+
+/// <summary>A character's movement state, advanced by <see cref="CharacterMovementSystem"/> each fixed step.</summary>
+public struct CharacterBody
+{
+    /// <summary>The bottom of the capsule: the feet.</summary>
+    public Vector3 Position;
+    public Vector3 Velocity;
+    /// <summary>The direction the character faces, radians about +Y; 0 faces +Z.</summary>
+    public float Yaw;
+
+    public bool IsGrounded;
+    public Vector3 GroundNormal;
+    /// <summary>Rising from a jump (cleared at the peak or on landing): the jump's own gravity applies.</summary>
+    public bool IsJumping;
+    public float CoyoteTimer;
+    public float JumpBufferTimer;
+    /// <summary>Set for the step in which the character landed, with the speed it hit the ground at.</summary>
+    public bool Landed;
+    public float LandingSpeed;
+
+    public static CharacterBody At(Vector3 position, float yaw) => new()
+    {
+        Position = position,
+        Yaw = yaw,
+        GroundNormal = Vector3.Up,
+    };
+}
