@@ -17,7 +17,12 @@ public class SkinnedVertexColoredEffect
     readonly EffectParameter _worldParam;
     readonly EffectParameter _worldInverseTransposeParam;
     readonly EffectParameter _worldViewProjParam;
+    readonly EffectParameter _fadeParam;
+    readonly EffectParameter _viewportSizeParam;
+    readonly EffectTechnique _opaque;
+    readonly EffectTechnique _dithered;
     int _boneCount;
+    float _fade;
 
     public SkinnedVertexColoredEffect(ContentManager content, string assetName)
     {
@@ -32,6 +37,11 @@ public class SkinnedVertexColoredEffect
         _worldParam = _effect.Parameters["World"];
         _worldInverseTransposeParam = _effect.Parameters["WorldInverseTranspose"];
         _worldViewProjParam = _effect.Parameters["WorldViewProj"];
+        _fadeParam = _effect.Parameters["Fade"];
+        _viewportSizeParam = _effect.Parameters["ViewportSize"];
+        _opaque = _effect.Techniques["SkinnedEffect_VertexLighting"];
+        _dithered = _effect.Techniques["SkinnedEffect_VertexLighting_Dithered"];
+        Fade = 1f;
     }
 
     public EffectTechnique CurrentTechnique => _effect.CurrentTechnique;
@@ -89,5 +99,25 @@ public class SkinnedVertexColoredEffect
     {
         get => _worldViewProjParam.GetValueMatrix();
         set => _worldViewProjParam.SetValue(value);
+    }
+
+    /// <summary>
+    /// 1 draws the whole mesh, 0 none, between a dithered share of its pixels. Below 1 it draws with the
+    /// dithered technique (set <see cref="ViewportSize"/> too); at 1 with the opaque one, which costs nothing.
+    /// </summary>
+    public float Fade
+    {
+        get => _fade;
+        set
+        {
+            _fade = value;
+            _fadeParam.SetValue(value);
+            _effect.CurrentTechnique = value < 1f ? _dithered : _opaque;
+        }
+    }
+    public Vector2 ViewportSize
+    {
+        get => _viewportSizeParam.GetValueVector2();
+        set => _viewportSizeParam.SetValue(value);
     }
 }

@@ -96,15 +96,21 @@ public sealed class Character
     }
 
     /// <summary>
-    /// Poses the model, turns it to its facing and draws it with its shadow.
+    /// Poses the model, turns it to its facing and draws it with its shadow. <paramref name="fade"/> below 1
+    /// dithers it out (0 skips it).
     /// </summary>
-    public void Draw(Matrix view, Matrix projection)
+    public void Draw(Matrix view, Matrix projection, Viewport viewport, float fade)
     {
         _pose.Sample(ref _locomotion.Animation, ref _animations);
         var orientation = Matrix.CreateRotationY(_yaw - _modelYaw);
         var world = orientation * Matrix.CreateTranslation(RenderPosition - Vector3.Up * _slopeDrop);
         _pose.ComputeSkinning();
-        _renderer.Draw(world, view, projection, _pose.Skinning);
+        if (fade > 0f)
+        {
+            _effect.Fade = fade;
+            _effect.ViewportSize = new Vector2(viewport.Width, viewport.Height);
+            _renderer.Draw(world, view, projection, _pose.Skinning);
+        }
 
         if (_world.Raycast(RenderPosition + Vector3.Up * 0.5f, Vector3.Down, 40f, out var ground))
             _shadow.Draw(ground.Point, ground.Normal, RenderPosition.Y - ground.Point.Y, 0.42f, view, projection);

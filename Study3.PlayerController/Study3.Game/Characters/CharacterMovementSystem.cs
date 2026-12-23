@@ -70,7 +70,10 @@ public sealed class CharacterMovementSystem(CollisionWorld world)
         UpdateFacing(ref body, wishDirection, settings, dt);
 
         if (body.IsGrounded)
+        {
             body.CoyoteTimer = settings.CoyoteTime;
+            body.LastGroundHeight = body.Position.Y;
+        }
         else
             body.CoyoteTimer -= dt;
         body.JumpBufferTimer -= dt;

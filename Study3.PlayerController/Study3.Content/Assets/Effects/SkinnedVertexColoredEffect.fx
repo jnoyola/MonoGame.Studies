@@ -32,6 +32,10 @@ cbuffer Parameters : register(b0) {
     
     float4x3 Bones[SKINNED_EFFECT_MAX_BONES];
 
+    // Dithered fade: 1 draws every pixel, 0 none. For hiding the character when the camera is close.
+    float Fade;
+    float2 ViewportSize;
+
 };
 
 struct CommonVSOutput
@@ -56,6 +60,7 @@ struct VSOutput
     float4 PositionPS : SV_Position;
     float4 Diffuse : COLOR0;
     float4 Specular : COLOR1;
+    float4 ScreenPosition : TEXCOORD0;
 };
 
 // START FILE: Lighting.fxh
@@ -155,8 +160,22 @@ VSOutput VSSkinnedVertexLighting(VSInput vin)
     vout.PositionPS = cout.PositionPS;
     vout.Diffuse = cout.Diffuse * vin.Color;
     vout.Specular = float4(cout.Specular, cout.FogFactor);
+    vout.ScreenPosition = cout.PositionPS;
 
     return vout;
+}
+
+// Ordered dither threshold, 0..1, from a 4x4 Bayer matrix computed without tables (each level is the 2x2
+// pattern of the level below, scaled).
+float Bayer2(float2 a)
+{
+    a = floor(a);
+    return frac(a.x * 0.5 + a.y * a.y * 0.75);
+}
+
+float Bayer4(float2 a)
+{
+    return Bayer2(a * 0.5) * 0.25 + Bayer2(a);
 }
 
 float4 PSSkinnedVertexLighting(VSOutput pin) : SV_Target0
@@ -168,4 +187,16 @@ float4 PSSkinnedVertexLighting(VSOutput pin) : SV_Target0
     return color;
 }
 
+// The same, dithered out by Fade: drops a growing share of pixels in a fixed screen pattern, so the mesh
+// fades without sorting its own triangles (Unreal's DitheredOpacityMask camera fade, Unity URP's dither
+// fade). A separate technique, used only while fading: a shader that can discard pixels stops some GPUs
+// from rejecting hidden pixels before shading them, so the opaque one never pays for it.
+float4 PSSkinnedVertexLightingDithered(VSOutput pin) : SV_Target0
+{
+    float2 pixel = (pin.ScreenPosition.xy / pin.ScreenPosition.w * float2(0.5, -0.5) + 0.5) * ViewportSize;
+    clip(Fade - Bayer4(pixel) - 0.001);
+    return PSSkinnedVertexLighting(pin);
+}
+
 TECHNIQUE(SkinnedEffect_VertexLighting,	VSSkinnedVertexLighting, PSSkinnedVertexLighting);
+TECHNIQUE(SkinnedEffect_VertexLighting_Dithered, VSSkinnedVertexLighting, PSSkinnedVertexLightingDithered);

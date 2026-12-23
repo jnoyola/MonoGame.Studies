@@ -155,12 +155,18 @@ public static class StudyToggle
     public const int JumpForgiveness = 0;
     public const int VariableJump = 1;
     public const int Interpolation = 2;
-    public const int Count = 3;
+    public const int CameraHoldsHeight = 3;
+    public const int CameraAutoFollow = 4;
+    public const int LookAhead = 5;
+    public const int Count = 6;
 
     public static readonly string[] Names =
     [
         "Coyote time + jump buffer",
         "Variable jump height",
         "Render interpolation",
+        "Camera holds height in jumps",
+        "Camera turns to follow",
+        "Camera look-ahead",
     ];
 }

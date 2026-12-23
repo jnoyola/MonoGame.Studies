@@ -28,6 +28,8 @@ public struct CharacterBody
     public bool IsJumping;
     public float CoyoteTimer;
     public float JumpBufferTimer;
+    /// <summary>The height of the ground last stood on, for cameras that don't follow a jump's arc.</summary>
+    public float LastGroundHeight;
     /// <summary>Set for the step in which the character landed, with the speed it hit the ground at.</summary>
     public bool Landed;
     public float LandingSpeed;
@@ -37,5 +39,6 @@ public struct CharacterBody
         Position = position,
         Yaw = yaw,
         GroundNormal = Vector3.Up,
+        LastGroundHeight = position.Y,
     };
 }

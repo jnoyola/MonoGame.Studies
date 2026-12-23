@@ -6,7 +6,7 @@ namespace Study3.Game.Cameras;
 /// A third-person follow camera's tuning. Data only. The structure is Unreal's spring arm (a pivot on the
 /// character, an arm that shortens against walls, lag) and Cinemachine's third-person follow and
 /// recentering; the defaults follow John Nesky's "50 Game Camera Mistakes" (GDC 2014): the player's
-/// own look is never smoothed, and the camera stops short of walls rather than passing through them.
+/// own look is never smoothed, the camera doesn't bob with jumps, and it only turns by itself gently.
 /// </summary>
 public sealed class FollowCameraSettings
 {
@@ -35,6 +35,13 @@ public sealed class FollowCameraSettings
     /// <summary>Smoothing of the pivot's height on the ground: hides the pop of steps and stairs.</summary>
     public float GroundVerticalDamping = 0.12f;
     /// <summary>
+    /// In the air the pivot stays at the take-off height and follows only past this rise, or any drop
+    /// (Super Mario 64 and Odyssey hold the camera through a jump).
+    /// </summary>
+    public bool HoldHeightInAir = true;
+    public float AirRiseWindow = 1.4f;
+    public float AirVerticalDamping = 0.2f;
+    /// <summary>
     /// The furthest the pivot's height may trail the goal, metres: smoothing hides small pops, but on a long
     /// fall it would let the character slide down the frame, which reads as floaty (Unreal's spring arm caps
     /// its lag the same way, CameraLagMaxDistance).
@@ -46,6 +53,29 @@ public sealed class FollowCameraSettings
     public float MinArmLength = 0.5f;
     public float ArmReturnTime = 0.35f;
 
+    /// <summary>
+    /// Turns toward behind the character in proportion to its sideways speed, after the player has not
+    /// looked for a while (Breath of the Wild's and Cinemachine's recentering, as a rate, never a snap).
+    /// </summary>
+    public bool AutoFollow = true;
+    public float AutoFollowDelay = 1.2f;
+    public float AutoFollowStrength = 0.25f;
+
+    /// <summary>
+    /// Fades the character out as the arm closes in on it against walls, from the first length to fully
+    /// hidden at the second, so the view never fills with the inside of its head (Unreal's dithered opacity
+    /// mask camera fade). Off by default: a game whose camera can't be pushed into the character (open
+    /// levels, or a camera that rises over obstacles) never needs it; one with tight interiors and a close
+    /// or over-the-shoulder camera does.
+    /// </summary>
+    public bool FadeTargetWhenClose = false;
+    public float FadeStartArm = 1.3f;
+    public float FadeHiddenArm = 0.7f;
+
+    /// <summary>The pivot leads the character's velocity a little, so more of the frame is ahead of it.</summary>
+    public float LookAheadTime = 0.12f;
+    public float LookAheadMax = 0.8f;
+    public float LookAheadDamping = 0.45f;
 }
 
 /// <summary>A follow camera's state: its angles, its smoothed pivot and arm, and the result to render with.</summary>
@@ -57,8 +87,11 @@ public struct FollowCamera
     public float Pitch;
     public Vector3 Pivot;
     public Vector3 PivotVelocity;
+    public Vector3 LookAhead;
+    public Vector3 LookAheadVelocity;
     public float Arm;
     public float ArmVelocity;
+    public float TimeSinceLook;
     public float StickEdgeTime;
     public bool Placed;
 
@@ -66,6 +99,11 @@ public struct FollowCamera
     public Vector3 Position;
     public Vector3 Target;
     public Matrix View;
+
+    /// <summary>How much of the target to draw, 1 to 0, from how close the arm is (see <see cref="FollowCameraSettings.FadeTargetWhenClose"/>).</summary>
+    public readonly float TargetFade(FollowCameraSettings settings) => settings.FadeTargetWhenClose
+        ? MathHelper.Clamp((Arm - settings.FadeHiddenArm) / (settings.FadeStartArm - settings.FadeHiddenArm), 0f, 1f)
+        : 1f;
 
     /// <summary>The flat direction the camera faces: forward for camera-relative movement.</summary>
     public readonly Vector2 Forward => new(MathF.Sin(Yaw), MathF.Cos(Yaw));
@@ -75,4 +113,7 @@ public struct FollowCamera
 public struct FollowTarget
 {
     public Vector3 Position;
+    public Vector3 Velocity;
+    public bool IsGrounded;
+    public float LastGroundHeight;
 }

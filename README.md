@@ -62,13 +62,13 @@ This study includes the following:
 
 ## Study 3: Player Controller
 
-*In progress: stages 3.1–3.2 are built; the later stages are the plan.*
+*In progress: stages 3.1–3.3 are built; the later stages are the plan.*
 
 | Stage | Branch | Diff to Previous |
 | ----- | ------ | ---------------- |
 | **Stage 3.1** | [study-3.1](https://github.com/jnoyola/MonoGame.Studies/tree/study-3.1) | - |
 | **Stage 3.2** | [study-3.2](https://github.com/jnoyola/MonoGame.Studies/tree/study-3.2) | [study-3.1>3.2](https://github.com/jnoyola/MonoGame.Studies/compare/study-3.1...study-3.2) |
-| **Stage 3.3** | study-3.3 | study-3.2>3.3 |
+| **Stage 3.3** | [study-3.3](https://github.com/jnoyola/MonoGame.Studies/tree/study-3.3) | [study-3.2>3.3](https://github.com/jnoyola/MonoGame.Studies/compare/study-3.2...study-3.3) |
 | **Stage 3.4** | study-3.4 | study-3.3>3.4 |
 
 Each stage adds one part of controlling a third-person character: how it moves, how the player sets the
@@ -114,6 +114,23 @@ This study includes the following:
 2. Interactive rebinding of every action and each direction of movement, swapping on conflict
 3. Bindings saved as JSON by action name, and a reset to defaults
 4. Inverted look, swapped sticks, mouse and stick look speeds, and sprint held, toggled or by device
+
+### Stage 3.3: Camera
+
+<p align="center">
+<img src="./Docs/Images/study-3.3.png" width="600" />
+</p>
+
+Then the camera gains the behaviour that makes it feel directed rather than attached. It holds its height
+through a jump instead of bobbing, turns gently to follow when the player leaves it alone, and leads the run
+so more of the frame is ahead. When walls push it in close, the character dithers out instead of filling the
+view.
+
+This study includes the following:
+1. Holding the camera's height through jumps, while still following falls
+2. Gentle auto-follow that always yields to the player
+3. Look-ahead along the character's velocity
+4. A dithered character fade near the camera, as an engine setting, with a separate shader technique so the opaque draw costs nothing extra
 
 ## Future Studies
 

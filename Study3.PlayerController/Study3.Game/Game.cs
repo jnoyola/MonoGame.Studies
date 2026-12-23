@@ -34,6 +34,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     private readonly CharacterSettings _characterSettings = new();
     private readonly FollowCameraSettings _cameraSettings;
     private static readonly CharacterSettings DefaultCharacter = new();
+    private static readonly FollowCameraSettings DefaultCamera = new();
 
     private CollisionWorld _world = null!;
     private CharacterMovementSystem _movement = null!;
@@ -42,7 +43,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     private readonly Character _character = new();
     private FollowCamera _camera;
     private float _accumulator;
-    private readonly bool[] _toggles = [true, true, true];
+    private readonly bool[] _toggles = [true, true, true, true, true, true];
 
     // Drawing.
     private LevelRenderer _level = null!;
@@ -90,6 +91,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _cameraSystem = new FollowCameraSystem(_world);
 
         _character.Load(GraphicsDevice, Content, _world, Sun);
+        // The character fade is off by default in the engine; the test course has walls and a tunnel the
+        // camera is pushed into, so the study turns it on.
+        _cameraSettings.FadeTargetWhenClose = true;
         ApplyToggles();
 
         _batch = new SpriteBatch(GraphicsDevice);
@@ -165,7 +169,14 @@ public sealed class Game : Microsoft.Xna.Framework.Game
 
         if (!_menu.IsOpen)
         {
-            var target = new FollowTarget { Position = _character.RenderPosition };
+            var body = _character.Body;
+            var target = new FollowTarget
+            {
+                Position = _character.RenderPosition,
+                Velocity = body.Velocity,
+                IsGrounded = body.IsGrounded,
+                LastGroundHeight = body.LastGroundHeight,
+            };
             _cameraSystem.Follow(ref _camera, in target, _cameraSettings, dt);
             _character.Animate(_characterSettings.Radius, dt);
         }
@@ -174,10 +185,13 @@ public sealed class Game : Microsoft.Xna.Framework.Game
 
     private void ApplyToggles()
     {
+        _cameraSettings.HoldHeightInAir = _toggles[StudyToggle.CameraHoldsHeight];
+        _cameraSettings.AutoFollow = _toggles[StudyToggle.CameraAutoFollow];
         var forgiving = _toggles[StudyToggle.JumpForgiveness];
         _characterSettings.CoyoteTime = forgiving ? DefaultCharacter.CoyoteTime : 0f;
         _characterSettings.JumpBufferTime = forgiving ? DefaultCharacter.JumpBufferTime : 0f;
         _characterSettings.JumpReleaseGravityMultiplier = _toggles[StudyToggle.VariableJump] ? DefaultCharacter.JumpReleaseGravityMultiplier : 1f;
+        _cameraSettings.LookAheadTime = _toggles[StudyToggle.LookAhead] ? DefaultCamera.LookAheadTime : 0f;
     }
 
     protected override void Draw(GameTime gameTime)
@@ -194,7 +208,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         var view = _camera.View;
 
         _level.Draw(device, view, projection);
-        _character.Draw(view, projection);
+        _character.Draw(view, projection, device.Viewport, _camera.TargetFade(_cameraSettings));
 
         var screen = device.Viewport.Bounds;
         _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);

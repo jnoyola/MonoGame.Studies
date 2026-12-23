@@ -16,6 +16,8 @@ public sealed class FollowCameraSystem(CollisionWorld world)
     /// </summary>
     public void Look(ref FollowCamera camera, Vector2 stick, Vector2 mouseDegrees, FollowCameraSettings settings, float dt)
     {
+        var looking = stick != Vector2.Zero || mouseDegrees != Vector2.Zero;
+        camera.TimeSinceLook = looking ? 0f : camera.TimeSinceLook + dt;
         camera.StickEdgeTime = stick.Length() >= settings.StickEdge ? camera.StickEdgeTime + dt : 0f;
         var ramp = 1f + (settings.StickRampMultiplier - 1f)
             * MathHelper.Clamp((camera.StickEdgeTime - settings.StickRampDelay) / settings.StickRampTime, 0f, 1f);
@@ -38,16 +40,45 @@ public sealed class FollowCameraSystem(CollisionWorld world)
             camera.Placed = true;
         }
 
-        // Across the ground: tight.
-        camera.Pivot.X = SmoothDamp(camera.Pivot.X, desired.X, ref camera.PivotVelocity.X, settings.HorizontalDamping, dt);
-        camera.Pivot.Z = SmoothDamp(camera.Pivot.Z, desired.Z, ref camera.PivotVelocity.Z, settings.HorizontalDamping, dt);
+        // Lead the motion a little.
+        var horizontalVelocity = new Vector3(target.Velocity.X, 0f, target.Velocity.Z);
+        var ahead = horizontalVelocity * settings.LookAheadTime;
+        if (ahead.LengthSquared() > settings.LookAheadMax * settings.LookAheadMax)
+            ahead = Vector3.Normalize(ahead) * settings.LookAheadMax;
+        camera.LookAhead = SmoothDamp(camera.LookAhead, ahead, ref camera.LookAheadVelocity, settings.LookAheadDamping, dt);
 
-        // Height: smoothed, which hides the pop of steps and stairs.
+        // Across the ground: tight.
+        var goal = desired + camera.LookAhead;
+        camera.Pivot.X = SmoothDamp(camera.Pivot.X, goal.X, ref camera.PivotVelocity.X, settings.HorizontalDamping, dt);
+        camera.Pivot.Z = SmoothDamp(camera.Pivot.Z, goal.Z, ref camera.PivotVelocity.Z, settings.HorizontalDamping, dt);
+
+        // Height: smoothed on the ground; in the air held at the take-off height unless the character rises
+        // well above it or drops below it.
         var goalY = desired.Y;
-        camera.Pivot.Y = SmoothDamp(camera.Pivot.Y, goalY, ref camera.PivotVelocity.Y, settings.GroundVerticalDamping, dt);
+        var damping = settings.GroundVerticalDamping;
+        if (settings.HoldHeightInAir && !target.IsGrounded)
+        {
+            var takeOff = target.LastGroundHeight + settings.PivotHeight;
+            if (goalY > takeOff + settings.AirRiseWindow)
+                goalY -= settings.AirRiseWindow;
+            else if (goalY >= takeOff)
+                goalY = takeOff;
+            damping = settings.AirVerticalDamping;
+        }
+        camera.Pivot.Y = SmoothDamp(camera.Pivot.Y, goalY, ref camera.PivotVelocity.Y, damping, dt);
         camera.Pivot.Y = MathHelper.Clamp(camera.Pivot.Y, goalY - settings.MaxVerticalLag, goalY + settings.MaxVerticalLag);
 
-        // The smoothed pivot lags the character's own, and that offset can reach into a wall the
+        // Turn gently toward behind a character moving sideways, once the player has left the look alone:
+        // at a fraction of the rate the character circles the camera, so it never swings on its own.
+        if (settings.AutoFollow && camera.TimeSinceLook > settings.AutoFollowDelay)
+        {
+            var forward = new Vector3(MathF.Sin(camera.Yaw), 0f, MathF.Cos(camera.Yaw));
+            var right = Vector3.Cross(forward, Vector3.Up);
+            var sideways = Vector3.Dot(horizontalVelocity, right);
+            camera.Yaw = MathHelper.WrapAngle(camera.Yaw - sideways / settings.ArmLength * settings.AutoFollowStrength * dt);
+        }
+
+        // The smoothed pivot lags and leads the character's own, and that offset can reach into a wall the
         // character slides along: it is collided first, from the character's pivot (Cinemachine's
         // ThirdPersonFollow resolves its rig the same way, root to shoulder to hand to camera).
         var origin = desired;
