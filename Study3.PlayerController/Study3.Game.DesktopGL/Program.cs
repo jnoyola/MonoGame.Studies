@@ -27,7 +27,7 @@ if (keysField != null)
 AgentTools.Attach(game, args, new()
 {
     ShowHud = true,
-    Notes = "Controls (also on screen; rebind in the menu):\nWASD / left stick - Move\nMouse / right stick - Look\nSpace / A - Jump\nShift / LS click - Sprint\nCtrl - Walk\nR / View - Respawn\n1-6 - Study toggles\nEsc / Menu - Controls menu",
+    Notes = "Controls (also on screen; rebind in the menu):\nWASD / left stick - Move\nMouse / right stick - Look\nSpace / A - Jump\nShift / LS click - Sprint\nCtrl - Walk\nR / View - Respawn\n1-9 - Study toggles\nEsc / Menu - Controls menu",
     CustomMetrics =
     [
         ("speed (m/s)", () => game.Speed),
@@ -36,6 +36,9 @@ AgentTools.Attach(game, args, new()
         ("camera arm (m)", () => game.CameraArm),
         ("device (0 kb, 1 pad)", () => game.ActiveDevice),
         ("run clip speed (m/s)", () => game.RunClipSpeed),
+        ("hips lowered by feet (m)", () => game.FootPelvis),
+        ("drawn height (m)", () => game.DrawnHeight),
+        ("foot slide (m/s)", () => game.FootSlide),
     ],
 });
 

@@ -43,7 +43,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     private readonly Character _character = new();
     private FollowCamera _camera;
     private float _accumulator;
-    private readonly bool[] _toggles = [true, true, true, true, true, true];
+    private readonly bool[] _toggles = [true, true, true, true, true, true, true, true, true];
 
     // Drawing.
     private LevelRenderer _level = null!;
@@ -78,6 +78,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     public float Height => _character.Body.Position.Y;
     public int ActiveDevice => (int)_controls.Store.ActiveDevice;
     public float RunClipSpeed => _character.Locomotion.RunClipSpeed;
+    public float FootPelvis => _character.FootPelvis;
+    public float DrawnHeight => _character.DrawnHeight;
+    public float FootSlide => _character.FootSlide;
 
     protected override void LoadContent()
     {
@@ -158,6 +161,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
                 _character.PreviousBody = _character.Body;
                 var command = _controls.Command(_camera.Yaw);
                 _movement.Step(ref _character.Body, in command, _characterSettings, Step);
+                StepSmoothingSystem.Step(ref _character.StepSmoothing, _character.Body.StepOffset, _character.StepSmoothingSettings, Step);
                 _accumulator -= Step;
                 if (_character.Body.Position.Y < RespawnBelow)
                     Respawn();
@@ -192,6 +196,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _characterSettings.JumpBufferTime = forgiving ? DefaultCharacter.JumpBufferTime : 0f;
         _characterSettings.JumpReleaseGravityMultiplier = _toggles[StudyToggle.VariableJump] ? DefaultCharacter.JumpReleaseGravityMultiplier : 1f;
         _cameraSettings.LookAheadTime = _toggles[StudyToggle.LookAhead] ? DefaultCamera.LookAheadTime : 0f;
+        _character.FootPlacement.Enabled = _toggles[StudyToggle.FootPlacement];
+        _character.StepSmoothingSettings.Enabled = _toggles[StudyToggle.StepSmoothing];
+        _character.FootPlacement.LockFeet = _toggles[StudyToggle.FootLocking];
     }
 
     protected override void Draw(GameTime gameTime)
@@ -208,7 +215,8 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         var view = _camera.View;
 
         _level.Draw(device, view, projection);
-        _character.Draw(view, projection, device.Viewport, _camera.TargetFade(_cameraSettings));
+        _character.Draw(view, projection, device.Viewport, _camera.TargetFade(_cameraSettings),
+            (float)gameTime.ElapsedGameTime.TotalSeconds);
 
         var screen = device.Viewport.Bounds;
         _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);

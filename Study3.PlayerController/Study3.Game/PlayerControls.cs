@@ -158,7 +158,10 @@ public static class StudyToggle
     public const int CameraHoldsHeight = 3;
     public const int CameraAutoFollow = 4;
     public const int LookAhead = 5;
-    public const int Count = 6;
+    public const int FootPlacement = 6;
+    public const int StepSmoothing = 7;
+    public const int FootLocking = 8;
+    public const int Count = 9;
 
     public static readonly string[] Names =
     [
@@ -168,5 +171,8 @@ public static class StudyToggle
         "Camera holds height in jumps",
         "Camera turns to follow",
         "Camera look-ahead",
+        "Foot placement (IK)",
+        "Step smoothing",
+        "Foot locking",
     ];
 }

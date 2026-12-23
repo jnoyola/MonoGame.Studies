@@ -21,6 +21,7 @@ public sealed class CharacterMovementSystem(CollisionWorld world)
     public void Step(ref CharacterBody body, in CharacterCommand command, CharacterSettings settings, float dt)
     {
         body.Landed = false;
+        body.StepOffset = 0f;
         ResolvePenetration(ref body, settings);
 
         if (command.JumpPressed)
@@ -279,6 +280,7 @@ public sealed class CharacterMovementSystem(CollisionWorld world)
         if (position.Y <= start.Y + settings.Skin)
             return false;
 
+        body.StepOffset += position.Y - start.Y;
         body.Position = position;
         body.GroundNormal = downHit.FaceNormal;
         return true;
@@ -299,11 +301,16 @@ public sealed class CharacterMovementSystem(CollisionWorld world)
         var down = Vector3.Down * reach;
         if (Sweep(body.Position, down, settings, out var hit) && IsFloor(in hit, settings.MinFloorNormalY))
         {
+            var walking = body.IsGrounded;
+            var before = body.Position.Y;
             body.Position += down * hit.Fraction;
             if (!body.IsGrounded)
                 Land(ref body, hit.FaceNormal);
             body.GroundNormal = hit.FaceNormal;
             SettleOnFloor(ref body, settings);
+            // Snapping down a step or settling onto an edge while walking is stepping, not falling.
+            if (walking)
+                body.StepOffset += body.Position.Y - before;
             return;
         }
         if (!body.IsGrounded && Touching(body.Position, settings, out var below) && IsFloor(in below, settings.MinFloorNormalY) && body.Velocity.Y <= 0f)

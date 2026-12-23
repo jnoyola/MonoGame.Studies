@@ -33,6 +33,11 @@ public struct CharacterBody
     /// <summary>Set for the step in which the character landed, with the speed it hit the ground at.</summary>
     public bool Landed;
     public float LandingSpeed;
+    /// <summary>
+    /// How far this step moved the body up or down by stepping (up a step, snapping down one, settling onto
+    /// an edge) rather than by its velocity: presentation eases it out instead of popping.
+    /// </summary>
+    public float StepOffset;
 
     public static CharacterBody At(Vector3 position, float yaw) => new()
     {

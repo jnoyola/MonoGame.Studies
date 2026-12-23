@@ -62,14 +62,12 @@ This study includes the following:
 
 ## Study 3: Player Controller
 
-*In progress: stages 3.1–3.3 are built; the later stages are the plan.*
-
 | Stage | Branch | Diff to Previous |
 | ----- | ------ | ---------------- |
 | **Stage 3.1** | [study-3.1](https://github.com/jnoyola/MonoGame.Studies/tree/study-3.1) | - |
 | **Stage 3.2** | [study-3.2](https://github.com/jnoyola/MonoGame.Studies/tree/study-3.2) | [study-3.1>3.2](https://github.com/jnoyola/MonoGame.Studies/compare/study-3.1...study-3.2) |
 | **Stage 3.3** | [study-3.3](https://github.com/jnoyola/MonoGame.Studies/tree/study-3.3) | [study-3.2>3.3](https://github.com/jnoyola/MonoGame.Studies/compare/study-3.2...study-3.3) |
-| **Stage 3.4** | study-3.4 | study-3.3>3.4 |
+| **Stage 3.4** | [study-3.4](https://github.com/jnoyola/MonoGame.Studies/tree/study-3.4) | [study-3.3>3.4](https://github.com/jnoyola/MonoGame.Studies/compare/study-3.3...study-3.4) |
 
 Each stage adds one part of controlling a third-person character: how it moves, how the player sets the
 controls, how the camera behaves, and how the character meets the ground. Number keys switch each technique
@@ -131,6 +129,22 @@ This study includes the following:
 2. Gentle auto-follow that always yields to the player
 3. Look-ahead along the character's velocity
 4. A dithered character fade near the camera, as an engine setting, with a separate shader technique so the opaque draw costs nothing extra
+
+### Stage 3.4: Foot Placement
+
+<p align="center">
+<img src="./Docs/Images/study-3.4.png" width="600" />
+</p>
+
+Finally the character meets the ground. The body rises smoothly up stairs instead of popping up a step at a
+time, each foot stands on the surface under it, and planted feet stay put in the world while the body moves
+and turns over them. None of it needs authored data: standing height, planting and the knee's bend all come
+from the animation clips.
+
+This study includes the following:
+1. Step smoothing between the simulated capsule and the drawn character
+2. Foot placement: a ground trace per foot, hips lowered for the lower planted foot, and two-bone leg IK about the animation's own knee hinge
+3. Foot locking, which holds planted feet in place and releases them as the animation lifts them
 
 ## Future Studies
 
