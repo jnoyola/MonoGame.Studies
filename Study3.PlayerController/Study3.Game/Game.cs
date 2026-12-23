@@ -28,6 +28,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
 
     private readonly PlayerControls _controls = new();
     private readonly InputSystem _input;
+    private readonly ControlsMenu _menu;
     private readonly Hud _hud;
 
     private readonly CharacterSettings _characterSettings = new();
@@ -64,7 +65,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         Content.RootDirectory = "Content";
         _input = new InputSystem(_controls.Store);
         _cameraSettings = new FollowCameraSettings();
+        _menu = new ControlsMenu(_controls, _input, _cameraSettings);
         _hud = new Hud(_controls);
+        InputBindingsFile.TryLoad(_controls.Store, PlayerControls.BindingsPath);
     }
 
     // Read by the measurement tools' HUD.
@@ -113,47 +116,59 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     {
         var dt = MathF.Min((float)gameTime.ElapsedGameTime.TotalSeconds, 0.1f);
         var bounds = Window.ClientBounds;
-        _input.CaptureMouse = IsActive;
+        _input.CaptureMouse = IsActive && !_menu.IsOpen;
         IsMouseVisible = !_input.CaptureMouse;
         _input.Update(IsActive, new Point(bounds.Width / 2, bounds.Height / 2));
         var s = _controls.Store;
 
-        if (s.Pressed[_controls.Exit])
-            Exit();
-        for (int i = 0; i < _toggles.Length; ++i)
+        if (_menu.IsOpen)
         {
-            if (s.Pressed[_controls.Toggles[i]])
-            {
-                _toggles[i] = !_toggles[i];
-                ApplyToggles();
-            }
+            _menu.Update(dt);
+            if (_menu.QuitRequested)
+                Exit();
         }
-        if (s.Pressed[_controls.Respawn])
-            Respawn();
-
-        _controls.UpdateFrame(dt);
-        // Look at the display's rate, straight from the input: the view answers the hand at once.
-        _cameraSystem.Look(ref _camera, s.Value[_controls.Look], s.Delta[_controls.Look], _cameraSettings, dt);
-
-        // Fixed steps; each takes the camera's current facing for camera-relative movement, as a Quake
-        // or Source input command carries the view angles it was made with.
-        _accumulator += dt;
-        while (_accumulator >= Step)
+        else
         {
-            _character.PreviousBody = _character.Body;
-            var command = _controls.Command(_camera.Yaw);
-            _movement.Step(ref _character.Body, in command, _characterSettings, Step);
-            _accumulator -= Step;
-            if (_character.Body.Position.Y < RespawnBelow)
+            if (s.Pressed[_controls.Pause])
+                _menu.Open();
+            for (int i = 0; i < _toggles.Length; ++i)
+            {
+                if (s.Pressed[_controls.Toggles[i]])
+                {
+                    _toggles[i] = !_toggles[i];
+                    ApplyToggles();
+                }
+            }
+            if (s.Pressed[_controls.Respawn])
                 Respawn();
+
+            _controls.UpdateFrame(dt);
+            // Look at the display's rate, straight from the input: the view answers the hand at once.
+            _cameraSystem.Look(ref _camera, s.Value[_controls.Look], s.Delta[_controls.Look], _cameraSettings, dt);
+
+            // Fixed steps; each takes the camera's current facing for camera-relative movement, as a Quake
+            // or Source input command carries the view angles it was made with.
+            _accumulator += dt;
+            while (_accumulator >= Step)
+            {
+                _character.PreviousBody = _character.Body;
+                var command = _controls.Command(_camera.Yaw);
+                _movement.Step(ref _character.Body, in command, _characterSettings, Step);
+                _accumulator -= Step;
+                if (_character.Body.Position.Y < RespawnBelow)
+                    Respawn();
+            }
         }
 
         // Draw between the last two steps.
         _character.Interpolate(_toggles[StudyToggle.Interpolation] ? _accumulator / Step : 1f);
 
-        var target = new FollowTarget { Position = _character.RenderPosition };
-        _cameraSystem.Follow(ref _camera, in target, _cameraSettings, dt);
-        _character.Animate(_characterSettings.Radius, dt);
+        if (!_menu.IsOpen)
+        {
+            var target = new FollowTarget { Position = _character.RenderPosition };
+            _cameraSystem.Follow(ref _camera, in target, _cameraSettings, dt);
+            _character.Animate(_characterSettings.Radius, dt);
+        }
         base.Update(gameTime);
     }
 
@@ -183,7 +198,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
 
         var screen = device.Viewport.Bounds;
         _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
-        _hud.Draw(_batch, _font, _white, screen, _toggles);
+        if (!_menu.IsOpen)
+            _hud.Draw(_batch, _font, _white, screen, _toggles);
+        _menu.Draw(_batch, _font, _white, screen);
         _batch.End();
         base.Draw(gameTime);
     }

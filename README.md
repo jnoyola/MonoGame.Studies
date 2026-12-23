@@ -62,12 +62,12 @@ This study includes the following:
 
 ## Study 3: Player Controller
 
-*In progress: stage 3.1 is built; the later stages are the plan.*
+*In progress: stages 3.1–3.2 are built; the later stages are the plan.*
 
 | Stage | Branch | Diff to Previous |
 | ----- | ------ | ---------------- |
 | **Stage 3.1** | [study-3.1](https://github.com/jnoyola/MonoGame.Studies/tree/study-3.1) | - |
-| **Stage 3.2** | study-3.2 | study-3.1>3.2 |
+| **Stage 3.2** | [study-3.2](https://github.com/jnoyola/MonoGame.Studies/tree/study-3.2) | [study-3.1>3.2](https://github.com/jnoyola/MonoGame.Studies/compare/study-3.1...study-3.2) |
 | **Stage 3.3** | study-3.3 | study-3.2>3.3 |
 | **Stage 3.4** | study-3.4 | study-3.3>3.4 |
 
@@ -97,6 +97,23 @@ This study includes the following:
 6. A follow camera on a spring arm, with smoothed following and wall avoidance
 7. The run animation played at the speed the feet move, and a blob shadow
 8. A test course, with number keys that switch techniques off to compare with and without
+
+### Stage 3.2: Input Settings
+
+<p align="center">
+<img src="./Docs/Images/study-3.2.png" width="600" />
+</p>
+
+Next the player gets control of the controls. A pause menu rebinds every action on keyboard and gamepad,
+swapping bindings when a control is already in use, and saves them between runs. It also holds the options
+players expect: inverted look, swapped sticks, look speeds, and sprint held or toggled. The menu has its own
+action map, so the press that opens or closes it never also acts in the game.
+
+This study includes the following:
+1. A pause menu on its own action map, with held navigation that repeats
+2. Interactive rebinding of every action and each direction of movement, swapping on conflict
+3. Bindings saved as JSON by action name, and a reset to defaults
+4. Inverted look, swapped sticks, mouse and stick look speeds, and sprint held, toggled or by device
 
 ## Future Studies
 

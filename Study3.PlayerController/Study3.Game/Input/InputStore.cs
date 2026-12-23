@@ -26,8 +26,14 @@ public sealed class InputStore
     public readonly int[] ActionMap = new int[MaxActions];
     public int ActionCount;
 
+    // Bindings, and the defaults they reset to.
     public readonly InputBinding[] Bindings = new InputBinding[MaxBindings];
     public int BindingCount;
+    private readonly InputBinding[] _defaultBindings = new InputBinding[MaxBindings];
+    private int _defaultBindingCount;
+
+    /// <summary>Counts binding changes, so prompts and menus rebuild their text only when it changes.</summary>
+    public int BindingVersion;
 
     // Each action's state this frame.
 
@@ -77,7 +83,39 @@ public sealed class InputStore
     public int AddBinding(in InputBinding binding)
     {
         Bindings[BindingCount] = binding;
+        ++BindingVersion;
         return BindingCount++;
+    }
+
+    /// <summary>Remembers the bindings as registered, for <see cref="ResetToDefaults"/>.</summary>
+    public void SaveDefaults()
+    {
+        Array.Copy(Bindings, _defaultBindings, BindingCount);
+        _defaultBindingCount = BindingCount;
+    }
+
+    public void ResetToDefaults()
+    {
+        Array.Copy(_defaultBindings, Bindings, _defaultBindingCount);
+        BindingCount = _defaultBindingCount;
+        ++BindingVersion;
+    }
+
+    /// <summary>
+    /// Adds the default bindings of actions that have none, such as actions added since the player's
+    /// bindings were saved.
+    /// </summary>
+    public void AddMissingDefaults()
+    {
+        var count = BindingCount;
+        for (int d = 0; d < _defaultBindingCount; ++d)
+        {
+            var bound = false;
+            for (int i = 0; i < count && !bound; ++i)
+                bound = Bindings[i].Action == _defaultBindings[d].Action;
+            if (!bound)
+                AddBinding(in _defaultBindings[d]);
+        }
     }
 
     /// <summary>The first binding of an action on a device, or -1.</summary>
@@ -120,5 +158,38 @@ public sealed class InputStore
             Held[action] = WasHeld[action] = Pressed[action] = Released[action] = false;
             PendingPresses[action] = 0;
         }
+    }
+
+    /// <summary>
+    /// Binds a control in place of another, on one action. If another action of the same map already
+    /// uses it, the two swap, so no control does two things and none is left unbound (as most games'
+    /// rebinding menus do).
+    /// </summary>
+    public void Rebind(int bindingIndex, CompositePart? part, InputControl control)
+    {
+        ref var binding = ref Bindings[bindingIndex];
+        var previous = part is { } p ? binding.Part(p) : binding.Control;
+        var map = ActionMap[binding.Action];
+        for (int i = 0; i < BindingCount; ++i)
+        {
+            ref var other = ref Bindings[i];
+            if (ActionMap[other.Action] != map)
+                continue;
+            if (other.Kind == InputBindingKind.Control && other.Control == control && !(i == bindingIndex && part is null))
+                other.Control = previous;
+            else if (other.Kind == InputBindingKind.Composite)
+            {
+                for (var q = CompositePart.Up; q <= CompositePart.Right; ++q)
+                {
+                    if (other.Part(q) == control && !(i == bindingIndex && part == q))
+                        other.SetPart(q, previous);
+                }
+            }
+        }
+        if (part is { } r)
+            binding.SetPart(r, control);
+        else
+            binding.Control = control;
+        ++BindingVersion;
     }
 }

@@ -7,11 +7,11 @@ namespace Study3.Game;
 /// <summary>
 /// On-screen prompts for the device in use (they switch the moment the player picks up the other one, as
 /// the Xbox and PlayStation guidelines require), and the study's toggles. Text is rebuilt only when
-/// the device or sprint mode changes.
+/// bindings, device or toggles change.
 /// </summary>
 public sealed class Hud(PlayerControls controls)
 {
-    private bool _built;
+    private int _builtVersion = -1;
     private InputDevice _builtDevice;
     private bool _builtToggles;
     private string _prompts = "";
@@ -30,9 +30,9 @@ public sealed class Hud(PlayerControls controls)
     {
         var s = controls.Store;
         var togglesSprint = controls.SprintToggles;
-        if (!_built || s.ActiveDevice != _builtDevice || togglesSprint != _builtToggles)
+        if (s.BindingVersion != _builtVersion || s.ActiveDevice != _builtDevice || togglesSprint != _builtToggles)
         {
-            _built = true;
+            _builtVersion = s.BindingVersion;
             _builtDevice = s.ActiveDevice;
             _builtToggles = togglesSprint;
             _prompts = BuildPrompts(s.ActiveDevice, togglesSprint);
@@ -72,7 +72,7 @@ public sealed class Hud(PlayerControls controls)
         if (walk.Length > 0)
             parts.Add($"{walk}  Walk");
         parts.Add($"{Name(controls.Respawn)}  Respawn");
-        parts.Add($"{Name(controls.Exit)}  Exit");
+        parts.Add($"{Name(controls.Pause)}  Controls");
         return string.Join("      ", parts);
     }
 }

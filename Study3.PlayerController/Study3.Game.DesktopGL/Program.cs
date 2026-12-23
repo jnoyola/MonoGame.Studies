@@ -27,7 +27,7 @@ if (keysField != null)
 AgentTools.Attach(game, args, new()
 {
     ShowHud = true,
-    Notes = "Controls (also on screen):\nWASD / left stick - Move\nMouse / right stick - Look\nSpace / A - Jump\nShift / LS click - Sprint\nCtrl - Walk\nR / View - Respawn\n1-3 - Study toggles\nEsc / Menu - Exit",
+    Notes = "Controls (also on screen; rebind in the menu):\nWASD / left stick - Move\nMouse / right stick - Look\nSpace / A - Jump\nShift / LS click - Sprint\nCtrl - Walk\nR / View - Respawn\n1-3 - Study toggles\nEsc / Menu - Controls menu",
     CustomMetrics =
     [
         ("speed (m/s)", () => game.Speed),

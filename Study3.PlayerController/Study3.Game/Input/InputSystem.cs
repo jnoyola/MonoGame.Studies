@@ -27,6 +27,7 @@ public sealed class InputSystem(InputStore store)
     private GamePadState _pad, _previousPad;
     private Vector2 _mouseDelta;
     private bool _mouseRead;   // no movement on the first frame: there is no previous position yet
+    private readonly Keys[] _pressedKeys = new Keys[16];
 
     /// <summary>
     /// Hides the cursor's movement from the desktop: the cursor is returned to the window's centre each
@@ -222,6 +223,55 @@ public sealed class InputSystem(InputStore store)
             return 0f;
         var remapped = MathHelper.Clamp((raw - inner) / (outer - inner), 0f, 1f);
         return exponent == 1f ? remapped : MathF.Pow(remapped, exponent);
+    }
+
+    /// <summary>
+    /// The control first pressed this frame, for rebinding: a key, a mouse button, a gamepad button or a
+    /// trigger. Sticks and mouse movement can't be bound this way.
+    /// </summary>
+    public bool TryCaptureControl(out InputControl control)
+    {
+        var keyCount = _keyboard.GetPressedKeyCount();
+        if (keyCount > 0)
+        {
+            _keyboard.GetPressedKeys(_pressedKeys);
+            for (int i = 0; i < Math.Min(keyCount, _pressedKeys.Length); ++i)
+            {
+                if (_previousKeyboard.IsKeyUp(_pressedKeys[i]))
+                {
+                    control = InputControl.Key(_pressedKeys[i]);
+                    return true;
+                }
+            }
+        }
+        for (var button = MouseButton.Left; button <= MouseButton.X2; ++button)
+        {
+            if (IsDown(_mouse, button) && !IsDown(_previousMouse, button))
+            {
+                control = InputControl.Mouse(button);
+                return true;
+            }
+        }
+        for (int i = 0; i < PadButtons.Length; ++i)
+        {
+            if (_pad.IsButtonDown(PadButtons[i]) && !_previousPad.IsButtonDown(PadButtons[i]))
+            {
+                control = InputControl.Pad(PadButtons[i]);
+                return true;
+            }
+        }
+        if (_pad.Triggers.Left > TriggerPress && _previousPad.Triggers.Left <= TriggerPress)
+        {
+            control = InputControl.Trigger(PadTrigger.Left);
+            return true;
+        }
+        if (_pad.Triggers.Right > TriggerPress && _previousPad.Triggers.Right <= TriggerPress)
+        {
+            control = InputControl.Trigger(PadTrigger.Right);
+            return true;
+        }
+        control = InputControl.None;
+        return false;
     }
 
     public bool GamepadConnected => _pad.IsConnected;

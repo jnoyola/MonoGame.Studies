@@ -24,10 +24,12 @@ public sealed class PlayerControls
     public readonly InputStore Store = new();
 
     // Maps.
-    public readonly int Gameplay, Study;
+    public readonly int Gameplay, Menu, Study;
 
     // Gameplay actions.
-    public readonly int Move, Look, Jump, Sprint, Walk, Exit, Respawn;
+    public readonly int Move, Look, Jump, Sprint, Walk, Pause, Respawn;
+    // Menu actions.
+    public readonly int Navigate, Submit, Cancel;
     // Study toggles (A/B comparisons of each technique).
     public readonly int[] Toggles = new int[StudyToggle.Count];
 
@@ -39,6 +41,7 @@ public sealed class PlayerControls
     {
         var s = Store;
         Gameplay = s.AddMap("Gameplay", enabled: true);
+        Menu = s.AddMap("Menu", enabled: false);
         Study = s.AddMap("Study", enabled: true);
 
         Move = s.AddAction("Move", InputActionKind.Vector2, Gameplay);
@@ -46,8 +49,12 @@ public sealed class PlayerControls
         Jump = s.AddAction("Jump", InputActionKind.Button, Gameplay);
         Sprint = s.AddAction("Sprint", InputActionKind.Button, Gameplay);
         Walk = s.AddAction("Walk", InputActionKind.Button, Gameplay);
-        Exit = s.AddAction("Exit", InputActionKind.Button, Gameplay);
+        Pause = s.AddAction("Pause", InputActionKind.Button, Gameplay);
         Respawn = s.AddAction("Respawn", InputActionKind.Button, Gameplay);
+
+        Navigate = s.AddAction("Navigate", InputActionKind.Vector2, Menu);
+        Submit = s.AddAction("Submit", InputActionKind.Button, Menu);
+        Cancel = s.AddAction("Cancel", InputActionKind.Button, Menu);
 
         for (int i = 0; i < Toggles.Length; ++i)
             Toggles[i] = s.AddAction($"Toggle {i + 1}", InputActionKind.Button, Study);
@@ -65,19 +72,37 @@ public sealed class PlayerControls
         s.AddBinding(InputBinding.Button(Sprint, K(Keys.LeftShift)));
         s.AddBinding(InputBinding.Button(Sprint, P(Buttons.LeftStick)));
         s.AddBinding(InputBinding.Button(Walk, K(Keys.LeftControl)));
-        s.AddBinding(InputBinding.Button(Exit, K(Keys.Escape)));
-        s.AddBinding(InputBinding.Button(Exit, P(Buttons.Start)));
+        s.AddBinding(InputBinding.Button(Pause, K(Keys.Escape)));
+        s.AddBinding(InputBinding.Button(Pause, P(Buttons.Start)));
         s.AddBinding(InputBinding.Button(Respawn, K(Keys.R)));
         s.AddBinding(InputBinding.Button(Respawn, P(Buttons.Back)));
+
+        // Menu: arrows, WASD, the d-pad and the left stick (past half its throw, so it steps cleanly).
+        s.AddBinding(InputBinding.Keys(Navigate, K(Keys.Up), K(Keys.Down), K(Keys.Left), K(Keys.Right)));
+        s.AddBinding(InputBinding.Keys(Navigate, K(Keys.W), K(Keys.S), K(Keys.A), K(Keys.D)));
+        s.AddBinding(InputBinding.Keys(Navigate, P(Buttons.DPadUp), P(Buttons.DPadDown), P(Buttons.DPadLeft), P(Buttons.DPadRight)));
+        s.AddBinding(InputBinding.Stick(Navigate, PadStick.Left, 0.5f, 0.9f, 1f, Vector2.One));
+        s.AddBinding(InputBinding.Button(Submit, K(Keys.Enter)));
+        s.AddBinding(InputBinding.Button(Submit, K(Keys.Space)));
+        s.AddBinding(InputBinding.Button(Submit, P(Buttons.A)));
+        s.AddBinding(InputBinding.Button(Cancel, K(Keys.Escape)));
+        s.AddBinding(InputBinding.Button(Cancel, K(Keys.Back)));
+        s.AddBinding(InputBinding.Button(Cancel, P(Buttons.B)));
+        s.AddBinding(InputBinding.Button(Cancel, P(Buttons.Start)));
 
         // Study toggles on the number keys.
         for (int i = 0; i < Toggles.Length; ++i)
             s.AddBinding(InputBinding.Button(Toggles[i], K(Keys.D1 + i)));
 
+        s.SaveDefaults();
     }
 
     private static InputControl K(Keys key) => InputControl.Key(key);
     private static InputControl P(Buttons button) => InputControl.Pad(button);
+
+    /// <summary>Where the player's bindings are saved between runs.</summary>
+    public static string BindingsPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MonoGame.Studies", "Study3", "bindings.json");
 
     public bool SprintToggles => SprintMode == SprintMode.Toggle
         || (SprintMode == SprintMode.Auto && Store.ActiveDevice == InputDevice.Gamepad);
@@ -120,6 +145,8 @@ public sealed class PlayerControls
             Walk = s.Held[Walk],
         };
     }
+
+    public void ClearSprint() => _sprintOn = false;
 }
 
 /// <summary>The study's A/B toggles: each technique on (default) or off, to compare in motion.</summary>
