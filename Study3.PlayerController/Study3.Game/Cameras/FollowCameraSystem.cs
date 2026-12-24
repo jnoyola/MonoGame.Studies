@@ -68,8 +68,8 @@ public sealed class FollowCameraSystem(CollisionWorld world)
         camera.Pivot.Y = SmoothDamp(camera.Pivot.Y, goalY, ref camera.PivotVelocity.Y, damping, dt);
         camera.Pivot.Y = MathHelper.Clamp(camera.Pivot.Y, goalY - settings.MaxVerticalLag, goalY + settings.MaxVerticalLag);
 
-        // Turn gently toward behind a character moving sideways, once the player has left the look alone:
-        // at a fraction of the rate the character circles the camera, so it never swings on its own.
+        // Turn toward behind a character moving sideways, once the player has left the look alone: in
+        // proportion to the rate the character circles the camera, so it eases off as the camera comes round.
         if (settings.AutoFollow && camera.TimeSinceLook > settings.AutoFollowDelay)
         {
             var forward = new Vector3(MathF.Sin(camera.Yaw), 0f, MathF.Cos(camera.Yaw));
