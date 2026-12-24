@@ -44,13 +44,17 @@ public sealed class Hud(PlayerControls controls)
         batch.Draw(white, new Rectangle((int)position.X - 12, (int)position.Y - 6, (int)size.X + 24, (int)size.Y + 12), Color.Black * 0.35f);
         batch.DrawString(font, _prompts, position, Color.White);
 
-        // Study toggles, top right.
+        // Study toggles, top left (the top right is the development HUD's).
         var lineHeight = font.LineSpacing;
+        var listWidth = 0f;
+        for (int i = 0; i < toggles.Length; ++i)
+            listWidth = MathF.Max(listWidth, font.MeasureString(toggles[i] ? _toggleOn[i] : _toggleOff[i]).X);
+        var origin = new Vector2(screen.Left + 16f, 12f);
+        batch.Draw(white, new Rectangle((int)origin.X - 10, (int)origin.Y - 6, (int)listWidth + 20, toggles.Length * lineHeight + 12), Color.Black * 0.35f);
         for (int i = 0; i < toggles.Length; ++i)
         {
             var line = toggles[i] ? _toggleOn[i] : _toggleOff[i];
-            var width = font.MeasureString(line).X;
-            batch.DrawString(font, line, new Vector2(screen.Right - width - 16f, 12f + i * lineHeight), toggles[i] ? Color.White : new Color(255, 200, 120));
+            batch.DrawString(font, line, origin + new Vector2(0f, i * lineHeight), toggles[i] ? Color.White : new Color(255, 200, 120));
         }
     }
 
