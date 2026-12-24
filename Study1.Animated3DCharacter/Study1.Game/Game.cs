@@ -20,9 +20,6 @@ public class Game : Microsoft.Xna.Framework.Game
     private const int CharacterColCount = 40;
     private const int CharacterCount = CharacterRowCount * CharacterColCount;
 
-    private Profiler _profiler;
-    private HeadsUpDisplay _hud;
-
     private float _cameraSpeed;
     private Matrix _cameraView;
     private Matrix _cameraProjection;
@@ -53,9 +50,6 @@ public class Game : Microsoft.Xna.Framework.Game
         IsFixedTimeStep = false;
         IsMouseVisible = true;
         Content.RootDirectory = "Content";
-
-        _profiler = new Profiler();
-        _hud = new HeadsUpDisplay(_profiler, "Controls:\nWASD - Move camera\nR - Raise/Lower heads\nEsc - Exit");
 
         _cameraSpeed = 10f;
         var cameraTarget = new Vector3(0, 1f, 0);
@@ -91,8 +85,6 @@ public class Game : Microsoft.Xna.Framework.Game
     protected override void LoadContent()
     {
         ReaderRegistry.Initialize();
-
-        _hud.LoadContent(Content, GraphicsDevice);
 
         _cameraProjection = Matrix.CreatePerspectiveFieldOfView(
             MathHelper.ToRadians(45),
@@ -188,6 +180,8 @@ public class Game : Microsoft.Xna.Framework.Game
             IsHeadDown = _isHeadDown
         };
         _world.InlineParallelQuery<StateSystem, CharacterState>(in _stateQuery, ref stateSystem);
+
+        base.Update(gameTime);
     }
 
     protected override void Draw(GameTime gameTime)
@@ -199,9 +193,7 @@ public class Game : Microsoft.Xna.Framework.Game
         _grid?.Draw(_cameraView, _cameraProjection);
         DrawCharacters(gameTime);
 
-        _hud.Draw(gameTime);
-
-        _profiler.ProfileDraw(gameTime);
+        base.Draw(gameTime);
     }
 
     private void DrawCharacters(GameTime gameTime)
@@ -225,7 +217,6 @@ public class Game : Microsoft.Xna.Framework.Game
             CameraViewProjection = _cameraView * _cameraProjection,
             CharacterModel = _characterModel,
             Effect = _skinnedEffect,
-            Hud = _hud,
         };
         _world.InlineQuery<DrawSystem, Position, BoneTransforms>(in _drawQuery, ref drawSystem);
     }
@@ -348,7 +339,6 @@ public class Game : Microsoft.Xna.Framework.Game
         public required Matrix CameraViewProjection;
         public required Model CharacterModel;
         public required SkinnedVertexColoredEffect Effect;
-        public required HeadsUpDisplay Hud;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly void Update(ref Position position, ref BoneTransforms boneTransforms) {
@@ -366,7 +356,6 @@ public class Game : Microsoft.Xna.Framework.Game
                 {
                     Effect.CurrentTechnique.Passes[effectPassIndex].Apply();
                     GraphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, mesh.PrimitiveCount);
-                    Hud.CountPolygons(mesh.PrimitiveCount);
                 }
             }
         }
