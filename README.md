@@ -54,7 +54,6 @@ dotnet run --project Study3.PlayerController/Study3.Game.DesktopGL
 ```
 
 - MonoGame comes from NuGet, and each study's content (models, animations and shaders) builds on the first run, so there are no other tools to install.
-- Study 1 targets .NET 9, so it also needs the [.NET 9 runtime](https://dotnet.microsoft.com/download/dotnet/9.0).
 - `main` holds each study as finished. To see a study as it was at an earlier stage, check out that stage's branch, linked from the gallery and from each study's README.
 - Each study folder also has a solution file, for Visual Studio or Rider.
 - Tested on Windows.

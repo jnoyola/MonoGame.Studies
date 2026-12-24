@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -12,18 +12,20 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="MonoGame.Framework.Content.Pipeline" Version="3.8.5" />
-    <PackageReference Include="MonoGame.Framework.Native" Version="3.8.5">
+    <PackageReference Include="MonoGame.Framework.Content.Pipeline" Version="3.8.6.1" />
+    <PackageReference Include="MonoGame.Framework.Native" Version="3.8.6.1">
       <PrivateAssets>All</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="MonoGame.Library.FreeType" Version="2.13.2.3" />
-    <PackageReference Include="MonoGame.Library.MojoShader" Version="1.0.0.5" />
-    <PackageReference Include="MonoGame.Tool.Basisu" Version="2.0.2.1" />
-    <PackageReference Include="MonoGame.Tool.Crunch" Version="1.0.4.7" />
-    <PackageReference Include="MonoGame.Tool.Dxc" Version="1.8.2505.11" />
-    <PackageReference Include="MonoGame.Tool.FFmpeg" Version="7.0.0.10" />
-    <PackageReference Include="MonoGame.Tool.FFprobe" Version="7.0.0.10" />  
-    <PackageReference Include="SharpGLTF.Core" Version="1.0.3" />    
+    <PackageReference Include="MonoGame.Library.FreeType" Version="2.13.2.5" />
+    <PackageReference Include="MonoGame.Library.MojoShader" Version="1.0.0.7" />
+    <PackageReference Include="MonoGame.Tool.Basisu" Version="2.0.2.3" />
+    <PackageReference Include="MonoGame.Tool.Crunch" Version="1.0.4.8" />
+    <PackageReference Include="MonoGame.Tool.Dxc" Version="1.9.2607.1" />
+    <PackageReference Include="MonoGame.Tool.FFmpeg" Version="7.0.0.11" />
+    <PackageReference Include="MonoGame.Tool.FFprobe" Version="7.0.0.11" />  
+    <PackageReference Include="SharpGLTF.Core" Version="1.0.3" />
+    <!-- Used by the MonoGame content pipeline, which asks for 16.3.0; pinned to fix GHSA-r5w3-c3gf-w53h. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
 </Project>
