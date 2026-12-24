@@ -1,0 +1,36 @@
+# Foot Placement: design decisions
+
+Making the drawn character meet the ground: the body rises smoothly up stairs, each foot stands on the surface under it, and planted feet stay put while the body moves over them. Each decision below says what was chosen, why, and where the precedent comes from. Pieces without a shipping precedent are marked **experimental**, with the standard alternative named.
+
+**Step smoothing.**
+- The capsule steps up or down a stair in a single fixed step. Drawn as is, the character pops by the step's height.
+- The movement system records how far each step moved the body by stepping rather than by velocity: step-up, snapping down while walking, settling onto an edge.
+- The mesh is offset to cancel that pop, then eased back onto the capsule over 0.05 s (critically damped, with a cap on how far it may trail). On stairs the character rises smoothly instead of in a sawtooth. The ease is short because on a continuous flight the mesh trails the capsule by speed times ease time.
+- Foot placement measures from the smoothed base, so the hips and feet stay continuous too.
+- It runs in the fixed step, so it stays deterministic and is interpolated like the body.
+- Sources: Unreal offsets the character mesh from its capsule and decays it after network corrections (`NetworkSimulatedSmoothLocationTime`). The Source engine smooths the first-person view up stairs (`C_BasePlayer`'s stair view smoothing).
+- The standard alternative is collision proxies: stairs collide as a ramp, so the capsule glides and foot placement finds the real steps. That is a level-authoring choice, and it works with this smoothing.
+- Toggle 8 turns it off.
+
+**Foot placement.**
+- After the pose is sampled, each foot traces down for the ground under it, up to a step (0.45 m) below the ground under the character's centre. The reach is measured from that ground rather than the capsule's base, because a rounded capsule can rest on a step's edge up to a step above the ground beneath it. So across a step, the lower foot reaches the lower tread, but a foot beside a ledge doesn't reach the floor far below.
+- The hips drop by the lower foot's offset, so that foot can reach. Only planted feet count: a swinging foot never pulls the hips down, and is only lifted out of ground higher than the hips carry it over, never pulled down to the ground. The Advanced Locomotion System turns foot IK off through each swing with its `Enable_FootIK` curves; Unreal's Foot Placement only plants feet it detects as planted.
+- **Experimental:** the hips take foot drops only when standing, fading out with speed. While moving, the hips follow the step-smoothed capsule and only the feet are placed. On stairs a planted foot is a step above or below the body on every stride, and the usual rules bob the body by a step each stride: following the lower planted foot freezes the hips and then lurches them up; following the leading foot (one of the pelvis height modes in Unreal's Foot Placement) drops them on the way down; following any planted foot at any speed (the Advanced Locomotion System's rule) sinks the body on the way up while the back foot stays on the lower step. The standard alternative is stair locomotion animations, such as the stair traversal in Unreal's Game Animation Sample, which uses motion matching.
+- A foot that finds no ground (over a ledge) hangs as animated and follows the hips, instead of being held at the base height. Holding it at the base would lift it and make it look like the wrong leg is bending. Unreal's Foot Placement and the Advanced Locomotion System also leave a foot that misses its trace unchanged.
+- Each leg is solved by two-bone IK so the ankle sits at its own ground height. The knee goes where both bone lengths meet, and each bone then turns to point at its new joint.
+- The knee bends about the animation's own hinge axis (the normal of the thigh, knee and ankle plane). A bend direction taken from where the animated knee sits off the hip-to-target line flips the knee backwards when the foot is held well away from the animation's foot. Unity's Two Bone IK constraint and Godot's TwoBoneIK3D take the bend plane from a hint or pole for the same reason; here the animation's knee plane is the pole, so no authored data is needed.
+- The foot keeps its animated rotation. Planted feet also tilt to match the ground.
+- Offsets are smoothed, so stepping onto a stair eases in.
+- No authored data: the ankle's standing height is measured from the idle clip, and a foot counts as planted when it is near that height. Unreal's Foot Placement detects planting by foot height and speed in the same way.
+- The cost is three raycasts and two small solves per character.
+- Sources: Unreal's Foot Placement and Two Bone IK nodes (`AnimationCore::SolveTwoBoneIK`, `FQuat::FindBetween`) and the Advanced Locomotion System before them; Unity's Two Bone IK constraint; Godot's TwoBoneIK3D.
+- Toggle 7 turns it off; the mesh is then lowered on slopes instead (see the character controller's design).
+
+**Foot locking.**
+- A planted foot stays where it planted in the world, its position and its turn about the vertical, while the body moves or turns over it. The lock blends back to the animation as the animation lifts the foot. It only ever blends out, or locks anew where the foot is drawn, so it never jumps. This is the Advanced Locomotion System's foot locking (its `FootLock` curves and the rule that the lock alpha may only fall or return to 1) and Unreal's Foot Placement plant locking.
+- No authored curves: a foot locks when it is fully planted by the same height test foot placement uses.
+- Only the turn about the vertical is held; pitch and roll stay the animation's, tilted to the ground. The Advanced Locomotion System holds the whole rotation, but its curves lock only once the foot is flat. A height test can lock a foot still rolling onto its heel or toe, and holding that tilt sinks the toe into the floor for as long as the foot stays locked. Holding only the turn keeps what locking is for (the foot doesn't twist on the ground) and is the same as holding the whole rotation when the foot locks flat.
+- A locked foot lets go when the animation's foot is 20 cm away across the ground or turned 50°, blending back over 0.15 s instead of stretching the leg (Unreal's Foot Placement unplant radius and angle). Far away (a respawn) it lets go at once. While it lets go it still follows the animation's lift (the alpha is the lower of the release blend and how planted the foot is), as the Advanced Locomotion System's lock never exceeds its curve; otherwise a foot is held back low through the start of its swing.
+- Height comes from foot placement, traced where the foot is held rather than where the animation puts it: at a step's edge the two differ by the step, and tracing under the animation sinks a held foot into the block.
+- What it can't fix: after a stop or a quick turn the idle pose differs from the locked feet by more than the release limits, so they blend back across the ground. Games step the feet there with turn-in-place and stop animations (Lyra, the Advanced Locomotion System); a procedural step would be the experimental alternative.
+- Toggle 9 turns it off.
