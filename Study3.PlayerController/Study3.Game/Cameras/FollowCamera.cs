@@ -58,8 +58,8 @@ public sealed class FollowCameraSettings
     /// looked for a while (Breath of the Wild's and Cinemachine's recentering, as a rate, never a snap).
     /// </summary>
     public bool AutoFollow = true;
-    public float AutoFollowDelay = 1.2f;
-    public float AutoFollowStrength = 0.25f;
+    public float AutoFollowDelay = 1.0f;
+    public float AutoFollowStrength = 2.5f;
 
     /// <summary>
     /// Fades the character out as the arm closes in on it against walls, from the first length to fully

@@ -8,9 +8,9 @@ The follow camera's behaviour beyond following: it holds still through jumps, tu
 - Sources: John Nesky, "50 Game Camera Mistakes" (GDC 2014), on not following jumps; Super Mario 64 and Super Mario Odyssey hold the camera through a jump.
 - Toggle 4 turns the hold off.
 
-**Gentle auto-follow.**
-- After the player hasn't touched look for 1.2 s, the camera turns toward behind a character moving sideways.
-- It turns at a quarter of the rate the character circles the camera, so it never swings on its own and always yields to the player.
+**Auto-follow behind a character moving sideways.**
+- After the player hasn't touched look for 1 s, the camera turns toward behind a character moving sideways.
+- It turns at 2.5 times the rate the character circles the camera, so the swing is obvious within a stride. It is proportional to the sideways speed, so it eases off as the camera comes round, and any look input stops it at once.
 - Sources: Cinemachine's recentering; Breath of the Wild's follow behaviour; Nesky on never fighting the player.
 - Toggle 5 turns it off.
 

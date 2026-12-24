@@ -28,6 +28,8 @@ A third-person character that feels good to move, on keyboard and mouse or a gam
 - Sprint is held on a keyboard and toggled on a gamepad, where holding a stick click is tiring. This is the default in many shooters (Apex Legends, Call of Duty) and is recommended by the Xbox Accessibility Guidelines (XAG 107: input).
 
 **Mouse look reads the cursor's change in position and recentres it.** MonoGame has no raw mouse input, so the delta is the position change since the last frame, and the cursor is then set back to the window centre with `Mouse.SetPosition`. This is the standard approach where raw input isn't available (SDL's warp-mouse relative mode). The first frame after capture is ignored, because its delta measures where the cursor happened to be.
+- The cursor is recentred only once it strays 32 pixels from the centre, not every frame. MonoGame's SDL backend reports the position from motion events that arrive after the warp, and these can be a pixel off. Recentring every frame banked each stray pixel as look, and the camera crept by about 0.7° a second with the mouse untouched. Measuring from the last reading cancels a pixel that reads off and back.
+- The standard alternative is raw mouse input, as Unreal, Unity's Input System and SDL's relative mouse mode use. It also skips the desktop's pointer acceleration. MonoGame 3.8.6 doesn't expose it.
 
 ## Character controller
 
