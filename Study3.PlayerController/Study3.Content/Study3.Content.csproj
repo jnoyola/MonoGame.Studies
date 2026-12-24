@@ -23,7 +23,9 @@
     <PackageReference Include="MonoGame.Tool.Dxc" Version="1.9.2607.1" />
     <PackageReference Include="MonoGame.Tool.FFmpeg" Version="7.0.0.11" />
     <PackageReference Include="MonoGame.Tool.FFprobe" Version="7.0.0.11" />  
-    <PackageReference Include="SharpGLTF.Core" Version="1.0.3" />    
+    <PackageReference Include="SharpGLTF.Core" Version="1.0.3" />
+    <!-- Used by the MonoGame content pipeline, which asks for 16.3.0; pinned to fix GHSA-r5w3-c3gf-w53h. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
 </Project>

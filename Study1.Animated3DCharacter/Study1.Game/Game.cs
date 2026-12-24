@@ -16,9 +16,19 @@ public class Game : Microsoft.Xna.Framework.Game
     private record struct BoneTransforms(Matrix[] Matrices);
     private record struct CharacterState(int Row, int Col, bool IsRunning, bool IsWaving, bool IsHeadDown);
 
+    /// <summary>When a character next waves, and the random sequence its wave times come from.</summary>
+    private struct WaveTimer
+    {
+        public XorShiftRandom Random;
+        public float NextWaveSeconds;
+    }
+
+    // Seconds between one character's waves: about 17 on average.
+    private const float MinWaveInterval = 8f;
+    private const float MaxWaveInterval = 25f;
+
     private const int CharacterRowCount = 25;
     private const int CharacterColCount = 40;
-    private const int CharacterCount = CharacterRowCount * CharacterColCount;
 
     private float _cameraSpeed;
     private Matrix _cameraView;
@@ -64,7 +74,7 @@ public class Game : Microsoft.Xna.Framework.Game
         _world = World.Create();
         World.SharedJobScheduler = new(ecsSchedulerConfig);
         AnimationSystem.Initialize(ecsSchedulerConfig.ThreadCount);
-        _stateQuery = new QueryDescription().WithAll<CharacterState>();
+        _stateQuery = new QueryDescription().WithAll<CharacterState, WaveTimer>();
         _animationQuery = new QueryDescription().WithAll<CharacterState, AnimationState, BoneTransforms>();
         _drawQuery = new QueryDescription().WithAll<Position, BoneTransforms>();
     }
@@ -111,9 +121,14 @@ public class Game : Microsoft.Xna.Framework.Game
                     Vector3.Backward,
                     Vector3.Up
                 );
+                // Seeded by character, so the crowd waves the same way every run, whichever threads update it.
+                // The first wave falls anywhere in an average interval, so waves are spread out from the start.
+                var random = new XorShiftRandom(seed: rowIndex * CharacterColCount + colIndex);
+                var firstWave = random.NextSingle() * (MinWaveInterval + MaxWaveInterval) / 2;
                 _world.Create(
                     new Position(transform),
                     new CharacterState(rowIndex, colIndex, false, false, false),
+                    new WaveTimer { Random = random, NextWaveSeconds = firstWave },
                     new AnimationState(),
                     new BoneTransforms(new Matrix[_characterModel.Bones.Length])
                 );
@@ -179,7 +194,7 @@ public class Game : Microsoft.Xna.Framework.Game
             GameTime = gameTime,
             IsHeadDown = _isHeadDown
         };
-        _world.InlineParallelQuery<StateSystem, CharacterState>(in _stateQuery, ref stateSystem);
+        _world.InlineParallelQuery<StateSystem, CharacterState, WaveTimer>(in _stateQuery, ref stateSystem);
 
         base.Update(gameTime);
     }
@@ -221,13 +236,13 @@ public class Game : Microsoft.Xna.Framework.Game
         _world.InlineQuery<DrawSystem, Position, BoneTransforms>(in _drawQuery, ref drawSystem);
     }
 
-    private struct StateSystem : IForEach<CharacterState>
+    private struct StateSystem : IForEach<CharacterState, WaveTimer>
     {
         public required GameTime GameTime;
         public required bool IsHeadDown;
         
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly void Update(ref CharacterState characterState)
+        public readonly void Update(ref CharacterState characterState, ref WaveTimer waveTimer)
         {
             // Set each character's head based on the global state.
             characterState.IsHeadDown = IsHeadDown;
@@ -238,14 +253,11 @@ public class Game : Microsoft.Xna.Framework.Game
                 characterState.IsRunning = true;
             }
 
-            // Start each character waving with a random chance.
+            // Start each character waving when its timer is up, for one update, then pick its next time.
+            characterState.IsWaving = GameTime.TotalGameTime.TotalSeconds >= waveTimer.NextWaveSeconds;
             if (characterState.IsWaving)
             {
-                characterState.IsWaving = false;
-            }
-            else if (Random.Shared.NextSingle() < 1 / (float)CharacterCount)
-            {
-                characterState.IsWaving = true;
+                waveTimer.NextWaveSeconds += MathHelper.Lerp(MinWaveInterval, MaxWaveInterval, waveTimer.Random.NextSingle());
             }
         }
     }
@@ -276,7 +288,7 @@ public class Game : Microsoft.Xna.Framework.Game
         {
             if (_workerIndex == 0)
             {
-                _workerIndex = ++_workerCount;
+                _workerIndex = Interlocked.Increment(ref _workerCount);
             }
 
             var animationPlayer = _animationPlayers![_workerIndex - 1];
