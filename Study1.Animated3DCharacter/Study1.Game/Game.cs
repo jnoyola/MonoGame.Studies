@@ -16,8 +16,8 @@ public class Game : Microsoft.Xna.Framework.Game
     private record struct BoneTransforms(Matrix[] Matrices);
     private record struct CharacterState(int Row, int Col, bool IsRunning, bool IsWaving, bool IsHeadDown);
 
-    /// <summary>When a character next waves, and the random sequence its wave times come from.</summary>
-    private struct WaveTimer
+    /// <summary>When a character next does each action, and the random sequence those times come from.</summary>
+    private struct ActionTimer
     {
         public XorShiftRandom Random;
         public float NextWaveSeconds;
@@ -80,7 +80,7 @@ public class Game : Microsoft.Xna.Framework.Game
         _world = World.Create();
         World.SharedJobScheduler = new(ecsSchedulerConfig);
         AnimationSystem.Initialize(ecsSchedulerConfig.ThreadCount);
-        _stateQuery = new QueryDescription().WithAll<CharacterState, WaveTimer>();
+        _stateQuery = new QueryDescription().WithAll<CharacterState, ActionTimer>();
         _animationQuery = new QueryDescription().WithAll<CharacterState, AnimationState, BoneTransforms>();
         _drawQuery = new QueryDescription().WithAll<Position, BoneTransforms>();
     }
@@ -136,7 +136,7 @@ public class Game : Microsoft.Xna.Framework.Game
                 _world.Create(
                     new Position(transform),
                     new CharacterState(rowIndex, colIndex, false, false, false),
-                    new WaveTimer { Random = random, NextWaveSeconds = firstWave },
+                    new ActionTimer { Random = random, NextWaveSeconds = firstWave },
                     new AnimationState(),
                     new BoneTransforms(new Matrix[_characterModel.Bones.Length])
                 );
@@ -202,7 +202,7 @@ public class Game : Microsoft.Xna.Framework.Game
             GameTime = gameTime,
             IsHeadDown = _isHeadDown
         };
-        _world.InlineParallelQuery<StateSystem, CharacterState, WaveTimer>(in _stateQuery, ref stateSystem);
+        _world.InlineParallelQuery<StateSystem, CharacterState, ActionTimer>(in _stateQuery, ref stateSystem);
     }
 
     protected override void Draw(GameTime gameTime)
@@ -245,13 +245,13 @@ public class Game : Microsoft.Xna.Framework.Game
         _world.InlineQuery<DrawSystem, Position, BoneTransforms>(in _drawQuery, ref drawSystem);
     }
 
-    private struct StateSystem : IForEach<CharacterState, WaveTimer>
+    private struct StateSystem : IForEach<CharacterState, ActionTimer>
     {
         public required GameTime GameTime;
         public required bool IsHeadDown;
         
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly void Update(ref CharacterState characterState, ref WaveTimer waveTimer)
+        public readonly void Update(ref CharacterState characterState, ref ActionTimer actionTimer)
         {
             // Set each character's head based on the global state.
             characterState.IsHeadDown = IsHeadDown;
@@ -263,10 +263,10 @@ public class Game : Microsoft.Xna.Framework.Game
             }
 
             // Start each character waving when its timer is up, for one update, then pick its next time.
-            characterState.IsWaving = GameTime.TotalGameTime.TotalSeconds >= waveTimer.NextWaveSeconds;
+            characterState.IsWaving = GameTime.TotalGameTime.TotalSeconds >= actionTimer.NextWaveSeconds;
             if (characterState.IsWaving)
             {
-                waveTimer.NextWaveSeconds += MathHelper.Lerp(MinWaveInterval, MaxWaveInterval, waveTimer.Random.NextSingle());
+                actionTimer.NextWaveSeconds += MathHelper.Lerp(MinWaveInterval, MaxWaveInterval, actionTimer.Random.NextSingle());
             }
         }
     }
