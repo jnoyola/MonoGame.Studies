@@ -13,6 +13,8 @@ public sealed class InputSystem(InputStore store)
     // Mouse movement below this many pixels in a frame doesn't switch the active device (a bumped desk).
     private const float MouseDeviceSwitchPixels = 3f;
     private const float StickDeviceSwitch = 0.35f;
+    // A captured cursor is returned to the window's centre once it is this far from it.
+    private const int MouseRecentrePixels = 32;
     private const float TriggerPress = 0.5f;
 
     private static readonly Buttons[] PadButtons =
@@ -60,7 +62,11 @@ public sealed class InputSystem(InputStore store)
             ? new Vector2(_mouse.X - _previousMouse.X, _mouse.Y - _previousMouse.Y)
             : Vector2.Zero;
         _mouseRead = true;
-        if (windowActive && CaptureMouse)
+        // Re-centre only once the cursor has strayed. Movement is measured from the last reading, so a
+        // position that reads a pixel off and back (MonoGame's SDL backend does, right after a warp) nets
+        // to nothing; warping every frame would bank each stray pixel as look, and the camera creeps.
+        if (windowActive && CaptureMouse
+            && (Math.Abs(_mouse.X - windowCentre.X) > MouseRecentrePixels || Math.Abs(_mouse.Y - windowCentre.Y) > MouseRecentrePixels))
         {
             Mouse.SetPosition(windowCentre.X, windowCentre.Y);
             // Read back where the cursor is now: under a scripted or replayed mouse it stays where the
