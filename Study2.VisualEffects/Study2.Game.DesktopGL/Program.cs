@@ -32,11 +32,13 @@ AgentTools.Attach(game, args, new()
     [
         ("particles", () => game.ParticleCount),
         ("lights", () => game.LightCount),
-        ("effects", () => game.EffectCount),
-        ("kind alone (0 = all)", () => game.SoloEffect),
-        ("deferred", () => game.Deferred ? 1 : 0),
-        ("game thread", () => game.UseGameThread ? 1 : 0),
         ("translucent draws", () => game.TranslucentRuns),
+        // The toggles, by key, after the counters.
+        ("[C] camera (0 = overview)", () => game.CameraIndex),
+        ("[R] effects", () => game.EffectCount),
+        ("[E] kind alone (0 = all)", () => game.SoloEffect),
+        ("[L] deferred", () => game.Deferred ? 1 : 0),
+        ("[T] game thread", () => game.UseGameThread ? 1 : 0),
     ],
 });
 

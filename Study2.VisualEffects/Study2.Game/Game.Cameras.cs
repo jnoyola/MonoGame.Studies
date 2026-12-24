@@ -38,6 +38,9 @@ public partial class Game
 
     private CameraMode _cameraMode = CameraMode.Overview;
 
+    /// <summary>The current camera, in the order C cycles through them; 0 is the overview.</summary>
+    public int CameraIndex => (int)_cameraMode;
+
     private void NextCamera() => _cameraMode = (CameraMode)(((int)_cameraMode + 1) % CameraModeCount);
 
     /// <summary>

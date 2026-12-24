@@ -142,7 +142,8 @@ Finally the showcase becomes a crowd: up to 1000 of its effects play at once, wi
 500 ribbons, 370 point lights and hundreds of decals, and every translucent draw kept in back-to-front order.
 This stage measures where the frame goes and takes it apart piece by piece. Depending on hardware, these
 optimizations could provide a 4x increase in performance for a crowd of 1000 effects. On an RTX 2080 and
-an i7-9700K, the crowd of 1000 runs at 4K at close to 60 fps, with the CPU's frame done in about 10 ms.
+an i7-9700K at 1440p full screen, the crowd of 1000 runs at about 110 fps, or about 130 fps with the game
+thread a frame ahead.
 
 This study includes the following:
 1. A testbed for performance, playing the showcase's effects in crowds of 100 to 1000, with HUD toggles to compare forward and deferred lighting
