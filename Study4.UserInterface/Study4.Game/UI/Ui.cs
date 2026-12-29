@@ -5,7 +5,7 @@ namespace Study4.Game.UI;
 
 /// <summary>
 /// The UI as a whole: the root of the element tree, the theme, the scale, and the frame's work in order.
-/// Call <see cref="Update"/> then <see cref="Draw"/> once a frame.
+/// Call <see cref="Resize"/>, <see cref="Update"/> and <see cref="Draw"/> once a frame.
 /// </summary>
 public sealed class Ui
 {
@@ -28,6 +28,14 @@ public sealed class Ui
         public float Time;      // negative while it waits
         public Action? Then;
     }
+
+    /// <summary>The game's own layers, under every screen: nameplates, then the HUD.</summary>
+    public Element Game { get; } = new() { Width = Size.Grow(), Height = Size.Grow() };
+    /// <summary>The open menus and dialogs.</summary>
+    public ScreenStack Screens { get; } = new();
+    /// <summary>Over everything: what is being dragged.</summary>
+    public Element Overlay { get; } = new() { Width = Size.Grow(), Height = Size.Grow() };
+    public InputRouter Input { get; }
 
     /// <summary>Fills the screen; children anchor to its edges and draw in the order they were added.</summary>
     public Element Root { get; }
@@ -55,13 +63,17 @@ public sealed class Ui
     {
         _batch = batch;
         Theme = theme;
-        Root = new Element();
+        Input = new InputRouter();
+        Root = new Element { Children = { Game, Screens, Overlay } };
         Root.Attach(this);
     }
 
-    /// <summary>Reads the game's data into the elements, and moves animations on.</summary>
-    public void Update(float dt)
+    /// <summary>Handles the player's input, reads the game's data into the elements, and moves animations on.</summary>
+    public void Update(in UiInput input, float dt)
     {
+        // A screen opened since the last frame has no layout yet, so nothing in it can be pointed at.
+        Layout();
+        Input.Update(in input, Screens.Front, dt);
         Bindings.Poll();
         StepMotions(dt);
         for (int i = _awake.Count - 1; i >= 0; --i)
@@ -74,22 +86,30 @@ public sealed class Ui
         }
     }
 
-    /// <summary>Lays out what changed and draws the tree.</summary>
-    public void Draw(int width, int height)
+    /// <summary>Sets the size of the screen to lay out for, in pixels.</summary>
+    public void Resize(int width, int height)
     {
-        if (_screen != new Point(width, height))
-        {
-            _screen = new Point(width, height);
-            _layoutDirty = true;
-        }
-        if (_layoutDirty)
-        {
-            PixelsPerUnit = MathF.Max(0.25f, MathF.Min(width / Reference.X, height / Reference.Y) * UserScale);
-            Root.Box = new RectF(0f, 0f, width / PixelsPerUnit, height / PixelsPerUnit);
-            LayoutPass.Run(Root);
-            _layoutDirty = false;
-        }
+        if (_screen == new Point(width, height))
+            return;
+        _screen = new Point(width, height);
+        _layoutDirty = true;
+    }
 
+    /// <summary>Lays out the tree if anything in it changed.</summary>
+    private void Layout()
+    {
+        if (!_layoutDirty || _screen == Point.Zero)
+            return;
+        PixelsPerUnit = MathF.Max(0.25f, MathF.Min(_screen.X / Reference.X, _screen.Y / Reference.Y) * UserScale);
+        Root.Box = new RectF(0f, 0f, _screen.X / PixelsPerUnit, _screen.Y / PixelsPerUnit);
+        LayoutPass.Run(Root);
+        _layoutDirty = false;
+    }
+
+    /// <summary>Lays out what changed and draws the tree.</summary>
+    public void Draw()
+    {
+        Layout();
         _batch.Begin();
         _batch.State.Scale = PixelsPerUnit;
         _batch.State.Ink = Theme.Ink;
@@ -112,6 +132,7 @@ public sealed class Ui
         if (element.Awake)
             _awake.Remove(element);
         StopMotion(element);
+        Input.Forget(element);
     }
 
     private void StopMotion(Element element)

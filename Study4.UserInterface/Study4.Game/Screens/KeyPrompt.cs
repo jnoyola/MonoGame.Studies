@@ -19,7 +19,7 @@ public sealed class KeyPrompt : Row
     {
         Gap = 10f;
         _key = new Label("", t => t.Small with { Face = "Bold", Size = 17f }) { AlignText = 0.5f, Anchor = Anchors.Center, Color = _ => Ink() };
-        _cap = new Element { Look = t => _button == 0 ? t.Keycap : t.Keycap with { Radius = Corners.Round }, Padding = (8f, 0f), MinSize = new(30f, 30f), Children = { _key } };
+        _cap = new Element { Padding = (8f, 0f), MinSize = new(30f, 30f), Children = { _key } };
         Children.Add(_cap);
         if (does != null)
             Children.Add(new Label(does, t => t.Overlay with { Face = "Medium" }));
@@ -32,6 +32,7 @@ public sealed class KeyPrompt : Row
             ref readonly var binding = ref controls.Bindings[index];
             _button = binding.Control is { Source: InputSource.PadButton, Code: var code } && (Buttons)code is Buttons.A or Buttons.B or Buttons.X or Buttons.Y
                 ? (Buttons)binding.Control.Code : 0;
+            _cap.Look = _button == 0 ? t => t.Keycap : t => t.Keycap with { Radius = Corners.Round };
             _key.Text = ControlNames.Name(in binding);
         });
     }

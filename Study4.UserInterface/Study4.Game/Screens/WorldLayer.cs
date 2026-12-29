@@ -17,7 +17,7 @@ public sealed class WorldLayer : Element
     private readonly HitNumber[] _numbers = new HitNumber[MaxNumbers];
     private int _nextNumber;
 
-    public WorldLayer(Encounter game, Arena arena)
+    public WorldLayer(Encounter game, Arena arena, Options options)
     {
         _arena = arena;
         (Width, Height) = (Size.Grow(), Size.Grow());
@@ -27,11 +27,14 @@ public sealed class WorldLayer : Element
             var index = i;
             Children.Add(_plates[i] = new Nameplate(game.Enemies[i]));
             _plates[i].Bind(() => game.Target == index, (plate, targeted) => plate.Scale = targeted ? 1.12f : 0.92f);
+            _plates[i].Bind(() => options.Nameplates, (plate, on) => plate.Visible = on);
         }
         for (int i = 0; i < MaxNumbers; ++i)
             Children.Add(_numbers[i] = new HitNumber(this));
         game.OnHit += hit =>
         {
+            if (!options.DamageNumbers)
+                return;
             var actor = hit.Target < 0 ? arena.Player : arena.Enemies[hit.Target];
             _numbers[_nextNumber++ % MaxNumbers].Start(hit, actor.Head, _nextNumber);
         };

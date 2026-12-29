@@ -42,12 +42,21 @@ public class Element
     // Drawing.
 
     /// <summary>Picks the element's style from the theme, so a new theme restyles everything at once.</summary>
-    public Func<Theme, Style>? Look { get; set { field = value; InvalidatePaint(); } }
+    public Func<Theme, Style>? Look { get; set { field = value; _styledFor = null; InvalidatePaint(); } }
     public float Opacity { get; set => Repaint(ref field, value); } = 1f;
     public float Scale { get; set => Repaint(ref field, value); } = 1f;
     public Vector2 Translate { get; set => Repaint(ref field, value); }
     /// <summary>Hides what children draw outside this element.</summary>
     public bool Clip { get; set => Repaint(ref field, value); }
+
+    // Reacting.
+
+    /// <summary>Whether the highlight can rest here, by pointer, keys or gamepad.</summary>
+    public bool Focusable { get; set; }
+    /// <summary>Lets a pointer pick the element up (<see cref="OnDragStart"/>).</summary>
+    public bool CanDrag { get; set; }
+    /// <summary>Clicked, or chosen with the submit button.</summary>
+    public Action? OnClick { get; set; }
 
     // The tree.
 
@@ -71,6 +80,8 @@ public class Element
     /// <summary>A <see cref="Motion"/> is playing on it.</summary>
     internal bool Moving;
     private List<Binding>? _bindings;
+    private Style? _style;
+    private Theme? _styledFor;
 
     public Element() => Children = new ElementList(this);
 
@@ -181,6 +192,31 @@ public class Element
         Ui?.Bindings.Add(binding);
     }
 
+    // Input, for widgets to override. Points are in the element's own units.
+
+    /// <summary>A direction was pressed while focused; true if the element used it, as a slider does left and right.</summary>
+    protected internal virtual bool OnNavigate(Point direction) => false;
+    protected internal virtual void OnFocused() { }
+    protected internal virtual void OnPointerDown(Vector2 at) { }
+    protected internal virtual void OnPointerDrag(Vector2 at) { }
+    protected internal virtual void OnDragStart() { }
+    /// <summary>Dropped, over another element or none.</summary>
+    protected internal virtual void OnDragEnd(Element? over) { }
+    protected virtual void OnClicked() => OnClick?.Invoke();
+
+    internal void Click()
+    {
+        if (Enabled)
+            OnClicked();
+    }
+
+    /// <summary>Scrolls whatever this is inside so it can be seen.</summary>
+    public void Reveal()
+    {
+        for (var e = Parent; e != null; e = e.Parent)
+            (e as ScrollView)?.Reveal(this);
+    }
+
     // Layout and drawing, for widgets to override.
 
     /// <summary>
@@ -202,7 +238,13 @@ public class Element
         var saved = batch.State;
         ref var state = ref batch.State;
 
-        var style = Look?.Invoke(Ui!.Theme);
+        // Looked up once per theme, so a look may build its style on the spot (t => t.Slot with { ... }).
+        if (_styledFor != Ui!.Theme)
+        {
+            _styledFor = Ui.Theme;
+            _style = Look?.Invoke(_styledFor);
+        }
+        var style = _style;
         var paint = default(BoxPaint);
         var scale = Scale;
         var opacity = Opacity;

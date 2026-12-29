@@ -28,6 +28,7 @@ public sealed class InputSystem(InputStore store)
     private MouseState _mouse, _previousMouse;
     private GamePadState _pad, _previousPad;
     private Vector2 _mouseDelta;
+    private bool _wheelRead;
     private bool _mouseRead;   // no movement on the first frame: there is no previous position yet
     private readonly Keys[] _pressedKeys = new Keys[16];
 
@@ -62,6 +63,7 @@ public sealed class InputSystem(InputStore store)
         _mouseDelta = windowActive && _mouseRead
             ? new Vector2(_mouse.X - _previousMouse.X, _mouse.Y - _previousMouse.Y)
             : Vector2.Zero;
+        _wheelRead = _mouseRead;
         _mouseRead = true;
         // Re-centre only once the cursor has strayed. Movement is measured from the last reading, so a
         // position that reads a pixel off and back (MonoGame's SDL backend does, right after a warp) nets
@@ -281,6 +283,11 @@ public sealed class InputSystem(InputStore store)
     }
 
     public bool GamepadConnected => _pad.IsConnected;
+
+    /// <summary>The pointer, for menus: where it is in the window, whether the left button is down, and the wheel's notches this frame.</summary>
+    public Vector2 Pointer => new(_mouse.X, _mouse.Y);
+    public bool PointerHeld => _mouse.LeftButton == ButtonState.Pressed;
+    public float Wheel => _wheelRead ? (_mouse.ScrollWheelValue - _previousMouse.ScrollWheelValue) / 120f : 0f;
 
     private static bool IsDown(in MouseState mouse, MouseButton button) => button switch
     {

@@ -17,7 +17,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     private Gallery _gallery = null!;
     private Ui _ui = null!;
     private WorldLayer _world = null!;
-    private Hud _hud = null!;
+    private GameMenus _menus = null!;
+    private readonly Options _options = new();
+    private bool _inMenu;
     private readonly GameControls _controls = new();
     private readonly InputSystem _input;
     private readonly Encounter _encounter = new();
@@ -51,8 +53,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _backdrop = new BackdropBlur(GraphicsDevice, Content);
         _gallery = new Gallery(_batch);
         _ui = new Ui(_batch, Themes.Ember);
-        _ui.Root.Children.Add(_world = new WorldLayer(_encounter, _arena));
-        _ui.Root.Children.Add(_hud = new Hud(_encounter, _controls, _arena.Portrait(_arena.Player, 256)));
+        _ui.Game.Children.Add(_world = new WorldLayer(_encounter, _arena, _options));
+        _ui.Game.Children.Add(new Hud(_encounter, _controls, _options, _arena.Portrait(_arena.Player, 256)));
+        _menus = new GameMenus(_ui, _controls, _options, new Bag(), _encounter, Exit);
     }
 
     protected override void Update(GameTime gameTime)
@@ -65,6 +68,10 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             _showGallery = !_showGallery;
         if (s.Pressed[_controls.Theme])
             _ui.Theme = Themes.All[(Array.IndexOf(Themes.All, _ui.Theme) + 1) % Themes.All.Length];
+        if (s.Pressed[_controls.Pause])
+            _menus.OpenPause();
+        if (s.Pressed[_controls.Inventory])
+            _menus.OpenInventory();
         for (int i = 0; i < _controls.Abilities.Length; ++i)
         {
             if (s.Pressed[_controls.Abilities[i]])
@@ -73,11 +80,47 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         if (s.Pressed[_controls.NextTarget])
             _encounter.NextTarget();
 
-        _encounter.Update(dt);
+        if (!_inMenu)
+            _encounter.Update(dt);
+        _arena.MakeRoom = _ui.Screens.Front is InventoryScreen;
         _arena.Update(dt);
-        _ui.Update(dt);
+        _ui.Resize(GraphicsDevice.PresentationParameters.BackBufferWidth, GraphicsDevice.PresentationParameters.BackBufferHeight);
+        _ui.Update(ReadInput(), dt);
+        (_ui.Screens.Front as InventoryScreen)?.Follow();
+        SetInMenu(!_ui.Screens.IsEmpty);
+        IsMouseVisible = _inMenu && _ui.Input.HasPointer;
         _world.Follow();
         base.Update(gameTime);
+    }
+
+    /// <summary>The frame's input in the UI's terms: the actions of the menu map, and the pointer.</summary>
+    private UiInput ReadInput()
+    {
+        var s = _controls.Store;
+        return new UiInput
+        {
+            HasPointer = s.ActiveDevice == InputDevice.KeyboardMouse,
+            Pointer = _input.Pointer,
+            PointerHeld = _input.PointerHeld,
+            Wheel = _input.Wheel,
+            Navigate = s.Value[_controls.Navigate],
+            SubmitPressed = s.Pressed[_controls.Submit],
+            SubmitHeld = s.Held[_controls.Submit],
+            CancelPressed = s.Pressed[_controls.Cancel],
+            PreviousTabPressed = s.Pressed[_controls.PreviousTab],
+            NextTabPressed = s.Pressed[_controls.NextTab],
+        };
+    }
+
+    /// <summary>Going into a menu pauses the fight, hides the HUD and hands the controls over; coming out undoes it.</summary>
+    private void SetInMenu(bool inMenu)
+    {
+        if (_inMenu == inMenu)
+            return;
+        _inMenu = inMenu;
+        _controls.Store.SetMapEnabled(_controls.Gameplay, !inMenu);
+        _controls.Store.SetMapEnabled(_controls.Menu, inMenu);
+        _ui.Game.Play(inMenu ? Motion.FadeOut : Motion.FadeIn);
     }
 
     protected override void Draw(GameTime gameTime)
@@ -93,7 +136,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             _batch.Flush();
         }
         else
-            _ui.Draw(viewport.Width, viewport.Height);
+            _ui.Draw();
         base.Draw(gameTime);
     }
 }

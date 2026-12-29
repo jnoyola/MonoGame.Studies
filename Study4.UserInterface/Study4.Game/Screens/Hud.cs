@@ -12,11 +12,11 @@ public sealed class Hud : SafeZone
 {
     private readonly Column _finds;
 
-    public Hud(Encounter game, GameControls controls, Texture2D portrait)
+    public Hud(Encounter game, GameControls controls, Options options, Texture2D portrait)
     {
         Children.Add(HeroFrame(game, portrait));
         Children.Add(TargetFrame(game));
-        Children.Add(QuestTracker(game));
+        Children.Add(QuestTracker(game).Bind(() => options.QuestTracker, (tracker, on) => tracker.Visible = on));
         Children.Add(AbilityBar(game, controls));
         Children.Add(_finds = new Column { Anchor = Anchors.BottomLeft, Gap = 10f });
         Children.Add(new Column

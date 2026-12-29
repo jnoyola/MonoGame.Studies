@@ -62,8 +62,8 @@ public sealed class Arena
         foreach (var enemy in Enemies)
             enemy.Update(dt);
 
-        var eye = Vector3.Lerp(new Vector3(-0.9f, 2.5f, -7.2f), new Vector3(1.4f, 1.55f, 1.3f), _aside);
-        var target = Vector3.Lerp(new Vector3(-0.15f, 1.2f, 2f), new Vector3(-0.75f, 1.0f, -2.2f), _aside);
+        var eye = Vector3.Lerp(new Vector3(-0.9f, 2.5f, -7.2f), new Vector3(0.35f, 1.5f, 1.5f), _aside);
+        var target = Vector3.Lerp(new Vector3(-0.15f, 1.2f, 2f), new Vector3(1.15f, 0.98f, -2.2f), _aside);
         View = Matrix.CreateLookAt(eye, target, Vector3.Up);
         Projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(48f), _device.Viewport.AspectRatio, 0.05f, 150f);
     }
