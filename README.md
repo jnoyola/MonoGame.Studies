@@ -36,11 +36,11 @@ A series of studies in MonoGame. Building up game techniques and tools one step 
       <sub>Melee and spells with targeting, hit reactions and enemies that fight back</sub><br/><br/>
       <sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-5.1">5.1</a> Basic Combat</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-5.2">5.2</a> Targeting</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-5.3">5.3</a> Performance</sub>
     </td>
-    <!-- Future studies: one cell each, with the shared placeholder; the order isn't decided, so no number. -->
     <td align="center" valign="top" width="33%">
-      <sub>FUTURE STUDY</sub><br/><b>Terrain</b><br/><br/>
-      <img src="Docs/Images/cover-future.png" width="260" alt="Coming soon"/><br/>
-      <sub>Large outdoor landscapes with blended materials, foliage and level of detail</sub>
+      <a href="Study6.Terrain/README.md"><sub>STUDY 6</sub><br/><b>Terrain</b></a><br/><br/>
+      <a href="Study6.Terrain/README.md"><img src="Docs/Images/cover-6.png" width="260" alt="Study 6: Terrain"/></a><br/>
+      <sub>Large outdoor worlds, shaped by water, that stream, change underfoot and take on any style</sub><br/><br/>
+      <sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-6.1">6.1</a> Landscape</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-6.2">6.2</a> Surfaces and Styles</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-6.3">6.3</a> Water</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-6.4">6.4</a> Foliage</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-6.5">6.5</a> Interaction</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-6.6">6.6</a> Performance</sub>
     </td>
   </tr>
 </table>
@@ -55,9 +55,10 @@ dotnet run --project Study2.VisualEffects/Study2.Game.DesktopGL
 dotnet run --project Study3.PlayerController/Study3.Game.DesktopGL
 dotnet run --project Study4.UserInterface/Study4.Game.DesktopGL
 dotnet run --project Study5.Combat/Study5.Game.DesktopGL
+dotnet run --project Study6.Terrain/Study6.Game.DesktopGL
 ```
 
 - MonoGame comes from NuGet, and each study's content (models, animations and shaders) builds on the first run, so there are no other tools to install.
 - `main` holds each study as finished. To see a study as it was at an earlier stage, check out that stage's branch, linked from the gallery and from each study's README.
 - Each study folder also has a solution file, for Visual Studio or Rider.
-- Tested on Windows; Studies 4 and 5 so far only on macOS.
+- Tested on Windows; Studies 4, 5 and 6 so far only on macOS.
