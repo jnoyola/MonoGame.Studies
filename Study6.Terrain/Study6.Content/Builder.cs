@@ -1,4 +1,4 @@
-using MonoGame.Framework.Content.Pipeline.Builder;
+﻿using MonoGame.Framework.Content.Pipeline.Builder;
 using Study6.Content.Processors;
 using Study6.ContentFramework.Models;
 
@@ -36,6 +36,7 @@ public class Builder : ContentBuilder
         content.Include("Effects/Terrain.fx");
         content.Include("Effects/MapWrite.fx");
         content.Include("Effects/Water.fx");
+        content.Include("Effects/Wipe.fx");
         content.Include("Effects/Sky.fx");
         content.Include("Effects/Lens.fx");
         content.Include("Effects/Foliage.fx");

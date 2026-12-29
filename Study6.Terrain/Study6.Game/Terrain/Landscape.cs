@@ -37,9 +37,12 @@ public sealed class Landscape : IDisposable
 
     /// <summary>The mesh every node is drawn with: its grid, and the skirt that hides hairline gaps.</summary>
     public readonly IndexBuffer Indices;
-    /// <summary>Triangles of the grid alone, first in <see cref="Indices"/>, for water and shadow maps.</summary>
+    /// <summary>Triangles of the grid alone, first in <see cref="Indices"/>, for water.</summary>
     public const int GridTriangles = NodeLayout.Quads * NodeLayout.Quads * 2;
     public readonly int Triangles;
+    /// <summary>Every other vertex of the grid: a quarter of the triangles, for shadow maps and distant water.</summary>
+    public readonly IndexBuffer CoarseIndices;
+    public const int CoarseTriangles = GridTriangles / 4;
 
     /// <summary>The nodes that make up the ground this frame, whichever way the camera looks.</summary>
     public readonly List<TerrainNode> Active = [];
@@ -126,6 +129,21 @@ public sealed class Landscape : IDisposable
         _grid.SetData(vertices);
         Indices = new IndexBuffer(device, IndexElementSize.SixteenBits, indices.Length, BufferUsage.WriteOnly);
         Indices.SetData(indices);
+
+        var coarse = new ushort[CoarseTriangles * 3];
+        i = 0;
+        for (int z = 0; z < q; z += 2)
+        {
+            for (int x = 0; x < q; x += 2)
+            {
+                int a = z * n + x, d = a + 2 * n + 2;
+                ReadOnlySpan<int> quad = [a, a + 2, d, a, d, a + 2 * n];
+                foreach (var corner in quad)
+                    coarse[i++] = (ushort)corner;
+            }
+        }
+        CoarseIndices = new IndexBuffer(device, IndexElementSize.SixteenBits, coarse.Length, BufferUsage.WriteOnly);
+        CoarseIndices.SetData(coarse);
     }
 
     /// <summary>
@@ -305,5 +323,6 @@ public sealed class Landscape : IDisposable
         _uploader.Dispose();
         _grid.Dispose();
         Indices.Dispose();
+        CoarseIndices.Dispose();
     }
 }

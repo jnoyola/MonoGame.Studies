@@ -142,7 +142,9 @@ public sealed class LandscapeRenderer : IDisposable
     {
         _ground.BeginShadow(frame, shadows.Matrices[cascade]);
         _ground.Effect.CurrentTechnique = _shadow;
-        _device.Indices = landscape.Indices;
+        // Coarse where a shadow texel is wider than what the detail would add; low-poly facets are all detail.
+        var coarse = cascade > 0 && !frame.Style.Faceted;
+        _device.Indices = coarse ? landscape.CoarseIndices : landscape.Indices;
         foreach (var node in landscape.Active)
         {
             // Far land's shade is the horizon map's.
@@ -153,9 +155,10 @@ public sealed class LandscapeRenderer : IDisposable
             if (!shadows.Casts(cascade, min, max))
                 continue;
             SetNode(node, frame);
+            _skirt?.SetValue(coarse ? node.Size / NodeLayout.Quads * 0.4f : 0f);
             _device.SetVertexBuffers(node.Slot!.Streams);
             _shadow.Passes[0].Apply();
-            _device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, Landscape.GridTriangles);
+            _device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, coarse ? Landscape.CoarseTriangles : Landscape.GridTriangles);
         }
     }
 
@@ -256,19 +259,22 @@ public sealed class LandscapeRenderer : IDisposable
         _device.BlendState = BlendState.Opaque;
         _device.DepthStencilState = DepthStencilState.Default;
         _device.RasterizerState = submerged ? RasterizerState.CullNone : RasterizerState.CullCounterClockwise;
-        _device.Indices = landscape.Indices;
         var pass = _water.Effect.CurrentTechnique.Passes[0];
         foreach (var node in _visible)
         {
             if (!node.HasWater)
                 continue;
+            // Past the nearest ring no wave left is short enough to need every vertex; low-poly facets are all detail.
+            var coarse = node.Level > 0 && !style.Faceted;
+            _device.Indices = coarse ? landscape.CoarseIndices : landscape.Indices;
             _waterNodeFrame?.SetValue(new Vector3(node.X - frame.Eye.X, node.Z - frame.Eye.Z, node.Size));
             _waterMorph?.SetValue(Landscape.MorphRange(node));
             _device.SetVertexBuffers(node.Slot!.Streams);
             pass.Apply();
-            _device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, Landscape.GridTriangles);
+            _device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, coarse ? Landscape.CoarseTriangles : Landscape.GridTriangles);
         }
 
+        _device.Indices = landscape.CoarseIndices;
         _seaStreams[0] = landscape.GridStream;
         _seaStreams[1] = new VertexBufferBinding(_seaVertices);
         _device.SetVertexBuffers(_seaStreams);
@@ -281,7 +287,7 @@ public sealed class LandscapeRenderer : IDisposable
                 continue;
             _waterNodeFrame?.SetValue(new Vector3(corner.X - frame.Eye.X, corner.Z - frame.Eye.Z, size));
             pass.Apply();
-            _device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, Landscape.GridTriangles);
+            _device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, Landscape.CoarseTriangles);
         }
         _device.RasterizerState = RasterizerState.CullCounterClockwise;
     }

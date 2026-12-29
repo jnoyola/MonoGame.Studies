@@ -30,7 +30,7 @@ float3 ShadowTint;
 // Camera-relative to light space: right, up and depth (0..1). Not a matrix: the compiler gives one whose last
 // column is unused three registers, and MonoGame writes four, over whatever comes next.
 float4 ShadowAxes[3];
-float4 Cascades[4];         // centre xy, one over half the width
+float4 Cascades[4];         // centre xy, one over half the width, depth to add since it was drawn
 float2 ShadowTexel;         // of the atlas; and the depth bias
 float3 HorizonFrame;        // world xz to the horizon map, and one over its size
 
@@ -66,7 +66,7 @@ float4 CascadePlace(float3 rel, float3 n)
     float3 p = float3(dot(raised, ShadowAxes[0]), dot(raised, ShadowAxes[1]), dot(raised, ShadowAxes[2]));
     float2 local = (p.xy - cascade.xy) * cascade.z;
     float2 uv = (local * float2(0.5, -0.5) + 0.5) * 0.5 + corner;
-    return float4(uv, p.z - ShadowTexel.y, inside.w);
+    return float4(uv, p.z + cascade.w - ShadowTexel.y, inside.w);
 }
 
 // Filtered over 3x3 texels weighted as if sampled in between.

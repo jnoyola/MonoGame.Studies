@@ -20,6 +20,8 @@ public sealed class SunShadows : IDisposable
 
     private readonly GraphicsDevice _device;
     private readonly RenderTarget2D _atlas;
+    private readonly Effect _wipe;
+    private readonly VertexBuffer _screen;
     private Texture2D? _horizon;
     private float[] _horizonHeights = [];
     private float[] _swept = [];
@@ -30,11 +32,22 @@ public sealed class SunShadows : IDisposable
     /// <summary>Each cascade's transform from camera-relative space, for drawing what casts into it.</summary>
     public readonly Matrix[] Matrices = new Matrix[Cascades];
     private readonly Vector2[] _centres = new Vector2[Cascades];
+    /// <summary>Which cascades are drawn this frame.</summary>
+    public readonly bool[] Due = new bool[Cascades];
+    /// <summary>Draws every cascade next frame, after the ground has changed.</summary>
+    public bool Refresh = true;
+    private readonly (double X, double Y, double Z)[] _drawnAt = new (double, double, double)[Cascades];
+    private Vector3 _drawnSun;
+    private MacroMap? _drawnMap;
+    private int _frame;
 
-    public SunShadows(GraphicsDevice device)
+    /// <param name="wipe">Effects/Wipe: far depth everywhere.</param>
+    public SunShadows(GraphicsDevice device, Effect wipe, VertexBuffer screen)
     {
         _device = device;
-        _atlas = new RenderTarget2D(device, CascadeSize * 2, CascadeSize * 2, false, SurfaceFormat.Single, DepthFormat.Depth24, 0, RenderTargetUsage.DiscardContents);
+        _wipe = wipe;
+        _screen = screen;
+        _atlas = new RenderTarget2D(device, CascadeSize * 2, CascadeSize * 2, false, SurfaceFormat.Single, DepthFormat.Depth24, 0, RenderTargetUsage.PreserveContents);
     }
 
     /// <param name="wait">Have the far shadows ready now, rather than a few frames from now.</param>
@@ -52,17 +65,30 @@ public sealed class SunShadows : IDisposable
         frame.ShadowAxes[0] = new Vector4(view.M11, view.M21, view.M31, view.M41);
         frame.ShadowAxes[1] = new Vector4(view.M12, view.M22, view.M32, view.M42);
         frame.ShadowAxes[2] = new Vector4(view.M13, view.M23, view.M33, view.M43);
+        // Turned light needs every cascade anew.
+        var turned = Vector3.DistanceSquared(sun, _drawnSun) > 1e-10f || map != _drawnMap || Refresh;
+        (_drawnSun, _drawnMap, Refresh) = (sun, map, false);
+        ++_frame;
         for (int c = 0; c < Cascades; ++c)
         {
+            // The two far cascades take turns, each every fourth frame: they hold still in the world meanwhile.
+            Due[c] = turned || c < 2 || (_frame & 3) == (c - 2) * 2;
             var half = HalfWidths[c];
             var texel = half * 2f / CascadeSize;
             var ahead = frame.Forward * (half * 0.72f);
             // Snap where the cascade stands in the world, then take the eye away again.
             double ex = Dot(frame.Eye, _right), ey = Dot(frame.Eye, _up);
-            var x = (float)(Math.Round((ex + Vector3.Dot(ahead, _right)) / texel) * texel - ex);
-            var y = (float)(Math.Round((ey + Vector3.Dot(ahead, _up)) / texel) * texel - ey);
+            var ez = Dot(frame.Eye, _down);
+            if (Due[c])
+            {
+                _drawnAt[c] = (Math.Round((ex + Vector3.Dot(ahead, _right)) / texel) * texel,
+                    Math.Round((ey + Vector3.Dot(ahead, _up)) / texel) * texel, ez);
+            }
+            var x = (float)(_drawnAt[c].X - ex);
+            var y = (float)(_drawnAt[c].Y - ey);
             _centres[c] = new Vector2(x, y);
-            frame.Cascades[c] = new Vector4(x, y, 1f / half, 0f);
+            // Its depths were taken from where the eye was then.
+            frame.Cascades[c] = new Vector4(x, y, 1f / half, (float)((ez - _drawnAt[c].Z) / (2f * Depth)));
             Matrices[c] = view * Matrix.CreateTranslation(-x, -y, 0f) * Matrix.CreateScale(1f / half, 1f / half, 1f);
         }
         frame.ShadowTexel = new Vector2(1f / (CascadeSize * 2), 0.05f / (2f * Depth));
@@ -78,15 +104,22 @@ public sealed class SunShadows : IDisposable
     public void Begin()
     {
         _device.SetRenderTarget(_atlas);
-        _device.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Color.White, 1f, 0);
-        _device.DepthStencilState = DepthStencilState.Default;
         _device.BlendState = BlendState.Opaque;
         _device.RasterizerState = RasterizerState.CullCounterClockwise;
     }
 
-    /// <summary>Aims at a cascade's quarter of the atlas.</summary>
+    /// <summary>Aims at a cascade's quarter of the atlas and wipes it, by drawing, as a clear would wipe all four.</summary>
     public void SetCascade(int cascade)
-        => _device.Viewport = new Viewport((cascade & 1) * CascadeSize, (cascade >> 1) * CascadeSize, CascadeSize, CascadeSize);
+    {
+        _device.Viewport = new Viewport((cascade & 1) * CascadeSize, (cascade >> 1) * CascadeSize, CascadeSize, CascadeSize);
+        _device.DepthStencilState = _wipeDepth;
+        _device.SetVertexBuffer(_screen);
+        _wipe.CurrentTechnique.Passes[0].Apply();
+        _device.DrawPrimitives(PrimitiveType.TriangleList, 0, 1);
+        _device.DepthStencilState = DepthStencilState.Default;
+    }
+
+    private readonly DepthStencilState _wipeDepth = new() { DepthBufferFunction = CompareFunction.Always };
 
     /// <summary>Whether a camera-relative box can cast into a cascade.</summary>
     public bool Casts(int cascade, Vector3 min, Vector3 max)

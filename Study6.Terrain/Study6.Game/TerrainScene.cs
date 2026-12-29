@@ -75,7 +75,7 @@ public sealed class TerrainScene : IDisposable
         _screen.SetData(new VertexPosition[] { new(new Vector3(-1f, -1f, 0f)), new(new Vector3(-1f, 3f, 0f)), new(new Vector3(3f, -1f, 0f)) });
         _targets = new SceneTargets(device);
         _lens = new LensRenderer(device, content, _screen);
-        Shadows = new SunShadows(device);
+        Shadows = new SunShadows(device, content.Load<Effect>("Effects/Wipe"), _screen);
         _waterline = new WaterlineFinder(this);
     }
 
@@ -152,6 +152,7 @@ public sealed class TerrainScene : IDisposable
         Landscape.Invalidate(area);
         Ground.Invalidate(area);
         Foliage.Invalidate(area);
+        Shadows.Refresh = true;
     }
 
     public void SaveEdits(string path) => World.Edits.Save(path);
@@ -194,6 +195,8 @@ public sealed class TerrainScene : IDisposable
         Shadows.Begin();
         for (int cascade = 0; cascade < SunShadows.Cascades; ++cascade)
         {
+            if (!Shadows.Due[cascade])
+                continue;
             Shadows.SetCascade(cascade);
             if (!ShowShadows)
                 continue;

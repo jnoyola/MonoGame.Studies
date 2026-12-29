@@ -65,7 +65,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _world = Math.Clamp(options.World, 0, _worlds.Length - 1);
     }
 
-    private Vector3 Eye => _sculpting ? _flight.Eye : _player.Eye;
+    /// <summary>Whether the view is the flying camera's rather than the player's.</summary>
+    private bool Flying => _sculpting || _options.Tour;
+    private Vector3 Eye => Flying ? _flight.Eye : _player.Eye;
 
     // Read by the measurement tools' HUD.
     public float Speed => _player?.Speed ?? 0f;
@@ -154,6 +156,11 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             var ground = MathF.Max(_scene.Ground.Sample(eye.X, eye.Z).Height, WorldRecipe.SeaLevel);
             _flight.Place(eye + Vector3.Up * ground, MathHelper.ToRadians(_options.Yaw), MathHelper.ToRadians(_options.Pitch));
         }
+        if (_options.Tour)
+        {
+            SetSculpting(true);
+            _flight.StartTour(_options.TourFrom);
+        }
     }
 
     private void SetSea(SeaState state, bool now)
@@ -188,7 +195,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             UpdateStudy(dt);
             // Until the land is there, only looks out from where the player will be.
             var loading = _scene.IsLoading && !_options.Wait;
-            if (!_sculpting && loading)
+            if (_options.Tour)
+                _flight.FlyTour(loading ? 0f : dt);
+            else if (!_sculpting && loading)
                 _player.Follow(dt);
             else if (!_sculpting)
                 _player.Update(dt);
@@ -220,7 +229,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             _scene.Hour -= dt * 1.8f;
         _scene.Hour = (_scene.Hour + 24f) % 24f;
 
-        if (s.Pressed[_controls.Mode])
+        if (s.Pressed[_controls.Mode] && !_options.Tour)
             SwitchMode();
         if (s.Pressed[_controls.Sea])
             SetSea(SeaState.All[(Array.IndexOf(SeaState.All, _scene.Sea.State) + 1) % SeaState.All.Length], now: false);
@@ -301,7 +310,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             if (!_sculpting)
                 _player.Pose(dt);
             _scene.Renderer.Ring = _sculpting && !_options.HideHud ? _sculptor.Ring : default;
-            _scene.Prepare(Eye, _sculpting ? _flight.View : _player.View, projection, _time, dt, _options.Wait, _drawCasters);
+            _scene.Prepare(Eye, Flying ? _flight.View : _player.View, projection, _time, dt, _options.Wait, _drawCasters);
             GraphicsDevice.SetRenderTarget(null);
         }
         if (!_scene.IsOpen || _scene.IsLoading)

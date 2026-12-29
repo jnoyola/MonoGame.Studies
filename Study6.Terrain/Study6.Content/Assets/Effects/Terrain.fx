@@ -277,6 +277,7 @@ ShadowOutput VSShadow(NodeInput vin)
 {
     float morph;
     float3 rel = PlaceNode(vin, morph);
+    rel.y -= SkirtDepth;    // a coarser mesh is sunk by about its error, or it would shade the finer ground it casts on
     return ToShadow(rel);
 }
 

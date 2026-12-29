@@ -15,6 +15,10 @@ public sealed class LaunchOptions
     /// <summary>Start flying, from this place looking this way (degrees); Y is above the ground.</summary>
     public Vector3? Eye;
     public float Yaw, Pitch;
+    /// <summary>Fly over the world by itself: the performance test.</summary>
+    public bool Tour;
+    /// <summary>Seconds into the tour to start.</summary>
+    public float TourFrom;
     /// <summary>Hold each frame until everything it shows is loaded, so a run repeats exactly.</summary>
     public bool Wait;
     public bool HideHud;
@@ -42,6 +46,8 @@ public sealed class LaunchOptions
                     break;
                 case "--yaw": options.Yaw = Next(); break;
                 case "--pitch": options.Pitch = Next(); break;
+                case "--tour": options.Tour = true; break;
+                case "--tour-from": options.Tour = true; options.TourFrom = Next(); break;
                 case "--stream": options.Wait = false; break;
                 case "--heightmap": options.Heightmap = args[++i]; break;
                 case "--size": options.Size = Next(); break;
