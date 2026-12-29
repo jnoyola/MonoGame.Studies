@@ -1,0 +1,8 @@
+From https://ambientcg.com, under CC0 1.0 (public domain): scaled down, and one greyscale map of each kept.
+
+  scratched  Metal009, displacement      grime   Metal041B, roughness
+  leather    Leather037, displacement    smoke   Metal041B, displacement
+  paper      Paper003, colour            flaked  Metal064, roughness
+  pitted     Rust009, displacement
+
+hex was made for this study.
