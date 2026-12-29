@@ -5,8 +5,9 @@ namespace Study5.Game.Combat;
 /// <summary>
 /// Where a fighter holds its weapon and how its body carries it, in the character's own space (metres;
 /// +Y up, +Z ahead, +X to its left, the feet at the origin). Attacks are authored as a few of these over
-/// time. The simulation knows where the blade is from them without sampling a skeleton, and the skeleton
-/// is solved to hold it (<see cref="Presentation.FighterPoseSystem"/>).
+/// time, and both sides read them: the simulation sweeps the blade they describe to find hits, and the
+/// skeleton is solved to hold it (<see cref="Presentation.FighterPoseSystem"/>). So what is drawn is what
+/// hits, without sampling a skeleton in the simulation.
 /// </summary>
 public struct WeaponPose
 {

@@ -5,7 +5,7 @@ namespace Study5.Game.Combat;
 /// <summary>
 /// An animation clip fitted to an action: which moment of the clip belongs to which moment of the action.
 /// The action's timing is tuned for how it plays, and the clip is sped up, slowed or cut to meet it, so its
-/// strike lands when the blow does (what Unreal's montages do with sections and play rates).
+/// strike lands on the frames that hit (what Unreal's montages do with sections and play rates).
 /// </summary>
 public sealed class ClipTrack(string name, params (float Action, float Clip)[] marks)
 {

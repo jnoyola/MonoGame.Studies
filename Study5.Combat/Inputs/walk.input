@@ -1,4 +1,4 @@
-# Walk, then run, ahead, and to both sides
+# Training (start with --training): walk, then run, ahead, and to both sides; the first part is away from the dummies
 f5 PadRightStick 1,0
 f24 PadRightStick 0,0
 f30 PadLeftStick 0,0.45

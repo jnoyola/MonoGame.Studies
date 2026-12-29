@@ -6,7 +6,7 @@ namespace Study5.Game.Rendering;
 
 /// <summary>
 /// The HDR scene and its resolve: Study 2's bloom (threshold, a downsampled chain, a tent back up), then
-/// one pass for tone, and FXAA.
+/// one pass for tone, the punch of impacts, the grey of slow motion and the red of being hurt, and FXAA.
 /// Study 2's 4x MSAA scene stalled for a quarter of a second every 7 to 15 seconds here (macOS, OpenGL);
 /// the same scene without MSAA never did, so edges are smoothed in the last pass instead.
 /// </summary>
@@ -15,12 +15,15 @@ public sealed class PostProcess : IDisposable
     private const int MaxLevels = 5;
     private readonly GraphicsDevice _device;
     private readonly Effect _effect;
-    private readonly EffectParameter _source, _bloom, _texel;
+    private readonly EffectParameter _source, _bloom, _texel, _punch, _grey, _edge;
     private readonly EffectTechnique _prefilter, _downsample, _upsample, _composite, _antialias;
     private readonly VertexBuffer _quad;
     private RenderTarget2D? _scene, _picture;
     private readonly RenderTarget2D?[] _levels = new RenderTarget2D?[MaxLevels];
     private int _levelCount;
+
+    public float Punch, Grey;
+    public Vector4 Edge;
 
     public PostProcess(GraphicsDevice device, ContentManager content)
     {
@@ -30,6 +33,9 @@ public sealed class PostProcess : IDisposable
         _source = p["Source"];
         _bloom = p["BloomTexture"];
         _texel = p["TexelSize"];
+        _punch = p["Punch"];
+        _grey = p["Grey"];
+        _edge = p["Edge"];
         p["Threshold"].SetValue(new Vector2(1.05f, 0.25f));
         p["Intensity"].SetValue(0.55f);
         p["Radius"].SetValue(1.1f);
@@ -67,6 +73,9 @@ public sealed class PostProcess : IDisposable
             Pass(_upsample, _levels[i]!, _levels[i - 1]);
         _device.BlendState = BlendState.Opaque;
         _bloom.SetValue(_levels[0]);
+        _punch.SetValue(Punch);
+        _grey.SetValue(Grey);
+        _edge.SetValue(Edge);
         Pass(_composite, _scene!, _picture);
         Pass(_antialias, _picture!, null);
     }

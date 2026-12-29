@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework.Graphics;
 using Study5.ContentFramework.Models;
 using Study5.Game.Characters;
 using Study5.Game.Combat;
+using Study5.Game.Combat.Systems;
 using Study5.Game.Rendering;
 using Model = Study5.ContentFramework.Models.Model;
 
@@ -13,9 +14,11 @@ namespace Study5.Game.Presentation;
 /// Draws every fighter entity: reads its simulation state between the last two steps, poses its visual, and
 /// draws body, weapon and shadow. Reads components and never writes them.
 /// </summary>
-public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Model model, Texture2D skin, FighterPoseSystem poses, StaticMesh weapon, Vector3 sun)
+public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Model model, Texture2D skin, FighterPoseSystem poses, StaticMesh[] weapons, Vector3 sun)
 {
     private const float TrailLife = 0.17f;
+    private const float AlertDistance = 9f;
+    private const float FadeTime = 1f;
 
     /// <summary>One darkening per pixel, however many of a body's triangles fold onto it.</summary>
     private static readonly DepthStencilState ShadowOnce = new()
@@ -27,63 +30,83 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
         StencilPass = StencilOperation.Increment,
     };
 
-    private readonly QueryDescription _all = new QueryDescription().WithAll<Visual, Fighter, CharacterBody, PreviousBody, ActionState>();
-    private readonly List<FighterVisual> _drawn = [];
+    private readonly QueryDescription _all = new QueryDescription().WithAll<Visual, Fighter, CharacterBody, PreviousBody, ActionState, LocalClock>();
+    private readonly FighterVisual[] _drawn = new FighterVisual[CombatStore.MaxFighters];
+    private int _count;
 
     public bool Trails = true;
 
-    private static bool Cuts(MoveDefinition move, float time) => time >= move.ActiveStart - 0.03f && time <= move.ActiveEnd + 0.05f;
+    private static bool Cuts(MoveDefinition move, float time) => move.Finisher
+        ? time > move.StabAt - 0.05f && time < move.StabAt + 0.02f || time > move.BlowAt - 0.13f && time < move.BlowAt + 0.12f
+        : move.ActiveEnd > 0f && time >= move.ActiveStart - 0.03f && time <= move.ActiveEnd + 0.05f;
 
     /// <summary>After each step: lays the weapon's trail along the path the simulation swept, finer than frames.</summary>
     public void SampleTrails()
     {
-        foreach (ref var chunk in store.World.Query(in _all).GetChunkIterator())
+        for (int i = 0; i < store.FighterCount; ++i)
         {
-            var visuals = chunk.GetSpan<Visual>();
-            var actions = chunk.GetSpan<ActionState>();
-            var bodies = chunk.GetSpan<CharacterBody>();
-            var previous = chunk.GetSpan<PreviousBody>();
-            for (int i = 0; i < chunk.Count; ++i)
+            var entity = store.Fighters[i];
+            if (!store.IsAlive(entity))
+                continue;
+            var visual = store.World.Get<Visual>(entity).Data;
+            ref var action = ref store.World.Get<ActionState>(entity);
+            if (!Trails || action.Kind != ActionKind.Attack || action.Move is not { } move || !Cuts(move, action.Time))
             {
-                var visual = visuals[i].Data;
-                ref readonly var action = ref actions[i];
-                if (!Trails || action.Kind != ActionKind.Attack || action.Move is not { } move || !Cuts(move, action.Time))
-                {
-                    visual.Trail.Break();
-                    continue;
-                }
-                ref readonly var body = ref bodies[i];
-                ref readonly var was = ref previous[i].Value;
-                var definition = visual.Definition;
-                for (int s = 1; s <= 2; ++s)
-                {
-                    var t = s / 2f;
-                    WeaponPose.Blend(in action.PreviousPose, in action.Pose, t).InWorld(Vector3.Lerp(was.Position, body.Position, t),
-                        was.Yaw + MathHelper.WrapAngle(body.Yaw - was.Yaw) * t, definition.Scale, definition.WeaponLength, out var grip, out var tip);
-                    visual.Trail.Add(Vector3.Lerp(grip, tip, 0.3f), tip);
-                }
+                visual.Trail.Break();
+                continue;
+            }
+            if (store.World.Get<LocalClock>(entity).Dt <= 0f)
+                continue;
+            ref var body = ref store.World.Get<CharacterBody>(entity);
+            ref var previous = ref store.World.Get<PreviousBody>(entity).Value;
+            var definition = visual.Definition;
+            for (int s = 1; s <= 2; ++s)
+            {
+                var t = s / 2f;
+                WeaponPose.Blend(in action.PreviousPose, in action.Pose, t).InWorld(Vector3.Lerp(previous.Position, body.Position, t),
+                    previous.Yaw + MathHelper.WrapAngle(body.Yaw - previous.Yaw) * t, definition.Scale, definition.WeaponLength, out var grip, out var tip);
+                visual.Trail.Add(Vector3.Lerp(grip, tip, 0.3f), tip);
             }
         }
     }
 
     /// <summary>Poses everyone for the frame. <paramref name="alpha"/> is how far it lies between the last two steps.</summary>
-    public void Pose(float alpha, float dt)
+    public void Pose(float alpha, float simulatedTime, float realTime)
     {
-        _drawn.Clear();
+        _count = 0;
+        var hasPlayer = store.World.IsAlive(store.Player);
+        var player = hasPlayer ? store.World.Get<CharacterBody>(store.Player).Position : Vector3.Zero;
+        var nearest = float.MaxValue;
+        for (int i = 0; i < store.FighterCount; ++i)
+        {
+            if (store.Fighters[i] != store.Player && store.World.IsAlive(store.Fighters[i]))
+                nearest = MathF.Min(nearest, Vector3.Distance(player, store.World.Get<CharacterBody>(store.Fighters[i]).Position));
+        }
+
         foreach (ref var chunk in store.World.Query(in _all).GetChunkIterator())
         {
             var visuals = chunk.GetSpan<Visual>();
+            var fighters = chunk.GetSpan<Fighter>();
             var bodies = chunk.GetSpan<CharacterBody>();
             var previous = chunk.GetSpan<PreviousBody>();
             var actions = chunk.GetSpan<ActionState>();
-            for (int i = 0; i < chunk.Count; ++i)
+            var clocks = chunk.GetSpan<LocalClock>();
+            for (int i = 0; i < chunk.Count && _count < _drawn.Length; ++i)
             {
                 var visual = visuals[i].Data;
-                _drawn.Add(visual);
-                visual.Trail.Update(dt, TrailLife);
+                _drawn[_count++] = visual;
+                visual.Flash *= MathF.Exp(-15f * realTime);
+                visual.Trail.Update(simulatedTime, TrailLife);
+                if (visual.Fallen)
+                {
+                    poses.UpdateFallen(visual, alpha, simulatedTime);
+                    continue;
+                }
                 ref readonly var body = ref bodies[i];
                 ref readonly var was = ref previous[i].Value;
                 ref readonly var action = ref actions[i];
+                var isPlayer = fighters[i].Side == 0;
+                var frozen = clocks[i].Freeze > 0f;
                 var view = new FighterView
                 {
                     Position = Vector3.Lerp(was.Position, body.Position, alpha),
@@ -91,13 +114,16 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
                     Velocity = body.Velocity,
                     Pose = WeaponPose.Blend(in action.PreviousPose, in action.Pose, alpha),
                     Kind = action.Kind,
+                    Time = action.Time,
+                    Length = action.Length,
                     Move = action.Move,
                     Heading = action.LungeDirection,
                     ClipTime = MathHelper.Lerp(action.PreviousTime, action.Time, alpha),
                     StepAhead = StepAhead(in action),
-                    Dt = dt,
+                    Alert = !isPlayer || nearest < AlertDistance,
+                    Dt = frozen ? 0f : store.WitchTime > 0f && !isPlayer ? simulatedTime * CombatStore.WitchRate : simulatedTime,
                 };
-                poses.Update(visual, in view);
+                poses.Update(visual, in view, realTime);
             }
         }
     }
@@ -123,43 +149,47 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
         device.BlendState = BlendState.AlphaBlend;
         device.DepthStencilState = ShadowOnce;
         device.RasterizerState = RasterizerState.CullNone;
-        foreach (var visual in _drawn)
+        for (int i = 0; i < _count; ++i)
         {
-            lit.Look(Vector3.Zero, MathHelper.Clamp(visual.Age * 2.5f, 0f, 1f));
+            var visual = _drawn[i];
+            lit.Look(Vector3.One, Vector3.Zero, Vector4.Zero, visual.Fade * MathHelper.Clamp(visual.Age * 2.5f, 0f, 1f));
             lit.ApplySkinned(visual.World * flatten, visual.Pose.Skinning, LitPass.Shadow);
             DrawModel();
             lit.ApplyStatic(visual.Weapon * flatten, LitPass.Shadow);
-            weapon.Draw(device);
+            weapons[(int)visual.Definition.Weapon].Draw(device);
         }
         device.BlendState = BlendState.Opaque;
         device.DepthStencilState = DepthStencilState.Default;
         device.RasterizerState = RasterizerState.CullCounterClockwise;
     }
 
-    /// <summary>Draws everyone; <paramref name="cameraFade"/> is below 1 when the camera is too close to see past them.</summary>
-    public void Draw(LitEffect lit, float cameraFade)
+    public void Draw(LitEffect lit, FighterVisual? hero, float heroFade)
     {
         device.SamplerStates[0] = SamplerState.AnisotropicClamp;
-        foreach (var visual in _drawn)
+        for (int i = 0; i < _count; ++i)
         {
-            var fade = MathHelper.Clamp(visual.Age * 2.5f, 0f, 1f) * cameraFade;
+            var visual = _drawn[i];
+            var isHero = visual == hero;
+            var fade = visual.Fade * MathHelper.Clamp(visual.Age * 2.5f, 0f, 1f) * (isHero ? heroFade : 1f);
             if (fade <= 0f)
                 continue;
             var pass = fade < 1f ? LitPass.Faded : LitPass.Solid;
-            var rim = new Vector3(0.20f, 0.34f, 0.62f);
-            lit.Look(rim, fade);
+            var rim = isHero ? new Vector3(0.20f, 0.34f, 0.62f) : new Vector3(0.52f, 0.22f, 0.14f);
+            var flash = new Vector4(visual.FlashColor, visual.Flash > 0.02f ? visual.Flash : 0f);
+            lit.Look(visual.Definition.Tint, rim, flash, fade);
             lit.Paint(skin, visual.Definition.Glow);
             lit.ApplySkinned(in visual.World, visual.Pose.Skinning, pass);
             DrawModel();
+            lit.Look(Vector3.One, rim, Vector4.Zero, fade);
             lit.ApplyStatic(in visual.Weapon, pass);
-            weapon.Draw(device);
+            weapons[(int)visual.Definition.Weapon].Draw(device);
         }
     }
 
     public void AddTrails(VfxRenderer vfx)
     {
-        foreach (var visual in _drawn)
-            vfx.Trail(visual.Trail, FeedbackSystem.HeroColor * 1.3f, TrailLife);
+        for (int i = 0; i < _count; ++i)
+            vfx.Trail(_drawn[i].Trail, _drawn[i].Definition == Roster.Hero ? FeedbackSystem.HeroColor * 1.3f : FeedbackSystem.EnemyColor, TrailLife);
     }
 
     private void DrawModel()
@@ -169,6 +199,26 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
             device.SetVertexBuffer(mesh.VertexBuffer);
             device.Indices = mesh.IndexBuffer;
             device.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, mesh.PrimitiveCount);
+        }
+    }
+
+    /// <summary>One step of every falling body, and its fading away before it is removed.</summary>
+    public void StepFallen(float dt)
+    {
+        foreach (ref var chunk in store.World.Query(in store.Fallen).GetChunkIterator())
+        {
+            var visuals = chunk.GetSpan<Visual>();
+            var fighters = chunk.GetSpan<Fighter>();
+            var clocks = chunk.GetSpan<LocalClock>();
+            var dead = chunk.GetSpan<Dead>();
+            for (int i = 0; i < chunk.Count; ++i)
+            {
+                var visual = visuals[i].Data;
+                if (fighters[i].Side != 0)
+                    visual.Fade = MathHelper.Clamp((EncounterSystem.GoneAfter - dead[i].Age) / FadeTime, 0f, 1f);
+                if (visual.Fallen)
+                    visual.Ragdoll.Step(clocks[i].Freeze > 0f ? 0f : dt, Arena.Radius - 0.1f);
+            }
         }
     }
 }

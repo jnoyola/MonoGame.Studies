@@ -9,7 +9,7 @@ namespace Study5.Game.Presentation;
 /// weapon trails behind the forearm, opposite to its travel, and whips forward as the blow lands. As the
 /// edge is on the knuckles' side of a fist, a weapon that trails leads with its edge. Worked out once at
 /// load, by posing the fighter through the move and watching its arm, and written into the move's keys, so
-/// simulation, trail and picture go on sharing one path. For one arm: two hands bring a weapon over the top on an
+/// hits, trail and picture go on sharing one path. For one arm: two hands bring a weapon over the top on an
 /// arc of its own, which those moves have written.
 /// </summary>
 public static class CutBaker
@@ -24,7 +24,7 @@ public static class CutBaker
     {
         foreach (var move in moves)
         {
-            var (from, to) = (move.ActiveStart, move.ActiveEnd);
+            var (from, to) = move.Finisher ? (move.BlowAt - 0.12f, move.BlowAt + 0.03f) : (move.ActiveStart, move.ActiveEnd);
             var first = move.Keys[0].Time;
             var count = (int)MathF.Ceiling((move.Duration - first) / Step) + 1;
             var keys = new WeaponPose[count];
@@ -36,8 +36,8 @@ public static class CutBaker
                 keys[i] = WeaponPath.Sample(move.Keys, in move.Keys[0].Pose, At(i));
                 var visual = new FighterVisual(model, definition);
                 // A long frame, so that everything that eases has arrived.
-                var view = new FighterView { Pose = keys[i], Kind = ActionKind.Attack, Move = move, ClipTime = At(i), Dt = 1f };
-                poses.Update(visual, in view);
+                var view = new FighterView { Pose = keys[i], Kind = ActionKind.Attack, Move = move, Time = At(i), ClipTime = At(i), Alert = true, Dt = 1f };
+                poses.Update(visual, in view, 0f);
                 var m = visual.Pose.ModelTransforms;
                 var hand = m[rig.RightArm.End.Bone].Translation;
                 forearms[i] = Vector3.Normalize(hand - m[rig.RightArm.Lower.Bone].Translation);

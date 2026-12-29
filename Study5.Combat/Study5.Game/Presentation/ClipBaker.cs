@@ -7,8 +7,8 @@ namespace Study5.Game.Presentation;
 
 /// <summary>
 /// Reads the weapon paths of moves that have a clip out of the clip, once, at load. The simulation then
-/// follows a table of keys as it does for a written move and never samples a skeleton, and what it follows
-/// is what the clip draws. The clips were made with empty hands, whose fists point a sword at odd angles, so
+/// sweeps a table of keys as it does for a written move and never samples a skeleton, and what it sweeps is
+/// what the clip draws. The clips were made with empty hands, whose fists point a sword at odd angles, so
 /// the weapon's direction and whether both hands hold it stay as the move's own keys say.
 /// </summary>
 public static class ClipBaker

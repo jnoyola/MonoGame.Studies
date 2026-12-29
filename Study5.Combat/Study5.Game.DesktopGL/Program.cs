@@ -2,11 +2,18 @@ using System.Reflection;
 using Microsoft.Xna.Framework.Input;
 using Synthapixel.MonoGame.AgentTools;
 using Study5.Game;
+using Study5.Game.Combat;
+using Study5.Game.Combat.Systems;
 
 using var game = new Game
 {
-    // --no-hud: a clean picture.
+    // --demo: the game plays itself. --alone, --training, --duel: opens in that mode. --no-hud: a clean picture.
+    Demo = args.Contains("--demo"),
     ShowHud = !args.Contains("--no-hud"),
+    FirstMode = args.Contains("--alone") ? EncounterMode.Alone
+        : args.Contains("--training") ? EncounterMode.Training
+        : args.Contains("--duel") ? EncounterMode.Duel
+        : EncounterMode.Waves,
 };
 
 // Pre-allocate memory.
@@ -31,10 +38,25 @@ if (keysField != null)
 AgentTools.Attach(game, args, new()
 {
     ShowHud = true,
-    Notes = "Controls (also on screen; rebind in the menu):\nWASD / left stick - Move\nMouse / right stick - Look\nLeft mouse / X - Attack\nRight mouse / Y - Heavy (hold to charge)\nSpace / A - Dodge\nQ / LB - Block\nR / View - Restart\n1-5 - Study toggles\nEsc / Menu - Controls menu",
+    Notes = "Controls (also on screen; rebind in the menu):\nWASD / left stick - Move\nMouse / right stick - Look\nLeft mouse / X - Attack\nRight mouse / Y - Heavy (hold to charge)\nSpace / A - Dodge\nQ / LB - Block, or parry on time\nE / RB - Bolt\nF / B - Nova\nTab / RS click - Lock on\nT / D-pad up - Waves, training, duel\nR / View - Restart\n1-9 - Study toggles\nEsc / Menu - Controls menu",
     CustomMetrics =
     [
-        ("action (0 free, 1 attack, 2 dodge, 3 block)", () => game.PlayerAction),
+        ("fighters", () => game.Fighters),
+        ("wave", () => game.Wave),
+        ("combo", () => game.Combo),
+        ("health", () => game.PlayerHealth),
+        ("energy", () => game.PlayerEnergy),
+        ("action (0 free, 1 attack, 2 dodge, 3 block, 4 stagger, 5 held)", () => game.PlayerAction),
+        ("witch time (s)", () => game.WitchTime),
+        ("kills", () => game.Tally(CueKind.Kill)),
+        ("parries", () => game.Tally(CueKind.Parry)),
+        ("finishers", () => game.Tally(CueKind.Finisher)),
+        ("blocks", () => game.Tally(CueKind.Block)),
+        ("perfect dodges", () => game.Tally(CueKind.PerfectDodge)),
+        ("bolts cast", () => game.Tally(CueKind.Cast)),
+        ("novas", () => game.Tally(CueKind.Nova)),
+        ("waves cleared", () => game.Tally(CueKind.WaveClear)),
+        ("player falls", () => game.Tally(CueKind.PlayerDown)),
         ("particles", () => game.Particles),
         ("wrist bend (deg)", () => game.WeaponChecks.Wrist),
         ("elbow bend (deg)", () => game.WeaponChecks.Elbow),
@@ -42,7 +64,7 @@ AgentTools.Attach(game, args, new()
         ("arm swing (deg)", () => game.WeaponChecks.Swing),
         ("weapon inside its holder (cm)", () => game.WeaponChecks.Inside),
         ("cutting: edge off its travel (deg)", () => game.WeaponChecks.EdgeOff),
-        ("cutting: weapon drawn off the one simulated (deg)", () => game.WeaponChecks.BladeOff),
+        ("cutting: weapon drawn off the one that hits (deg)", () => game.WeaponChecks.BladeOff),
     ],
 });
 

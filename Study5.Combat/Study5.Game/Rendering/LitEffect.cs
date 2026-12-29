@@ -10,7 +10,7 @@ public enum LitPass : byte { Solid, Faded, Shadow }
 public sealed class LitEffect
 {
     private readonly Effect _effect;
-    private readonly EffectParameter _world, _viewProjection, _bones, _eye, _lightPosition, _lightColor, _rim, _fade, _viewport, _albedo, _glow;
+    private readonly EffectParameter _world, _viewProjection, _bones, _eye, _lightPosition, _lightColor, _tint, _rim, _flash, _fade, _viewport, _albedo, _glow;
     private readonly EffectTechnique[] _static, _skinned;
 
     public LitEffect(ContentManager content, Vector3 sun, Color fog)
@@ -23,7 +23,9 @@ public sealed class LitEffect
         _eye = p["EyePosition"];
         _lightPosition = p["LightPosition"];
         _lightColor = p["LightColor"];
+        _tint = p["Tint"];
         _rim = p["RimColor"];
+        _flash = p["Flash"];
         _fade = p["Fade"];
         _viewport = p["ViewportSize"];
         _albedo = p["Albedo"];
@@ -46,12 +48,14 @@ public sealed class LitEffect
         _lightPosition.SetValue(lights.Position);
         _lightColor.SetValue(lights.Color);
         _viewport.SetValue(new Vector2(viewport.Width, viewport.Height));
-        Look(Vector3.Zero, 1f);
+        Look(Vector3.One, Vector3.Zero, Vector4.Zero, 1f);
     }
 
-    public void Look(Vector3 rim, float fade)
+    public void Look(Vector3 tint, Vector3 rim, Vector4 flash, float fade)
     {
+        _tint.SetValue(tint);
         _rim.SetValue(rim);
+        _flash.SetValue(flash);
         _fade.SetValue(fade);
     }
 

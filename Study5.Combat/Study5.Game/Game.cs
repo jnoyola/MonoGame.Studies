@@ -1,3 +1,4 @@
+using Arch.Core;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Study5.ContentFramework.Models;
@@ -31,17 +32,26 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     private readonly InputSystem _input;
     private readonly ControlsMenu _menu;
     private readonly FollowCameraSettings _cameraSettings = new() { ArmLength = 5f, FieldOfViewDegrees = 58f, FadeTargetWhenClose = true };
-    private readonly bool[] _toggles = [true, true, true, true, true];
+    private readonly bool[] _toggles = [true, true, true, true, true, true, true, true, true];
 
     // The fight: its data, and the systems over it.
     private readonly CombatStore _store = new();
+    private ClockSystem _clock = null!;
+    private EnemyBrainSystem _brains = null!;
+    private LockOnSystem _lockOn = null!;
+    private DemoPlayer _demo = null!;
     private ActionSystem _actions = null!;
     private MovementSystem _movement = null!;
+    private HitDetectionSystem _hits = null!;
+    private ProjectileSystem _projectiles = null!;
+    private DamageSystem _damage = null!;
+    private EncounterSystem _encounter = null!;
     private FighterFactory _factory = null!;
 
     // Presentation: reads the fight, never changes it.
     private readonly VfxStore _vfx = new();
     private readonly CombatCamera _combatCamera = new();
+    private readonly DamageNumbers _numbers = new();
     private readonly LightList _lights = new();
     private FighterPoseSystem _poses = null!;
     private FighterRenderer _fighters = null!;
@@ -55,11 +65,12 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     private LitEffect _lit = null!;
     private StaticMesh _arena = null!;
     private SpriteBatch _batch = null!;
-    private SpriteFont _font = null!;
+    private SpriteFont _font = null!, _large = null!;
     private Texture2D _white = null!;
 
-    private float _accumulator, _time, _emberTime;
+    private float _accumulator, _time, _emberTime, _grey, _downTime;
     private Matrix _view = Matrix.Identity;
+    private Vector3 _finished;
 
     public Game()
     {
@@ -79,12 +90,22 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     }
 
     // Read by the measurement tools' HUD.
+    public int Fighters => _store.FighterCount;
+    public int Combo => _store.Combo;
+    public int Wave => _encounter?.Wave ?? 0;
     public int Particles => _vfx.Count;
     public WeaponChecks WeaponChecks => _poses.Checks;
-    public int PlayerAction => (int)_store.World.Get<ActionState>(_store.Player).Kind;
+    public float PlayerHealth => _store.World.IsAlive(_store.Player) ? _store.World.Get<Vitals>(_store.Player).Health : 0f;
+    public float PlayerEnergy => _store.World.IsAlive(_store.Player) ? _store.World.Get<Energy>(_store.Player).Value : 0f;
+    public int PlayerAction => _store.World.IsAlive(_store.Player) ? (int)_store.World.Get<ActionState>(_store.Player).Kind : 0;
+    public float WitchTime => _store.WitchTime;
+    public int Tally(CueKind kind) => _store.Tally[(int)kind];
 
+    /// <summary>Lets the game play itself, and the mode it opens in: from the command line, before it runs.</summary>
+    public bool Demo;
     /// <summary>Off for a clean picture.</summary>
     public bool ShowHud = true;
+    public EncounterMode FirstMode = EncounterMode.Waves;
 
     protected override void LoadContent()
     {
@@ -98,41 +119,59 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         var animations = Content.Load<AnimationSet>("Models/duelist_anims");
         var locomotion = new LocomotionSettings();
         var rig = new FighterRig(model, animations, locomotion);
-        ClipBaker.Bake(rig, model, animations, MoveLibrary.Slash, MoveLibrary.Backhand, MoveLibrary.Overhead);
+        ClipBaker.Bake(rig, model, animations, MoveLibrary.Slash, MoveLibrary.Backhand, MoveLibrary.Overhead, MoveLibrary.CastBolt,
+            MoveLibrary.Nova, MoveLibrary.BruteSlam, MoveLibrary.HexBolt);
         _poses = new FighterPoseSystem(rig, animations, locomotion);
-        CutBaker.Bake(rig, _poses, model, Roster.Hero, MoveLibrary.Slash, MoveLibrary.Backhand, MoveLibrary.Whirl);
+        CutBaker.Bake(rig, _poses, model, Roster.Hero, MoveLibrary.Slash, MoveLibrary.Backhand, MoveLibrary.Whirl, MoveLibrary.Finisher);
+        CutBaker.Bake(rig, _poses, model, Roster.Raider, MoveLibrary.RaiderChop, MoveLibrary.RaiderSweep);
 
         _factory = new FighterFactory(_store, model);
+        _clock = new ClockSystem(_store);
+        _brains = new EnemyBrainSystem(_store);
+        _lockOn = new LockOnSystem(_store);
+        _demo = new DemoPlayer(_store);
         _actions = new ActionSystem(_store);
         _movement = new MovementSystem(_store, new CharacterMovementSystem(collision));
+        _hits = new HitDetectionSystem(_store);
+        _projectiles = new ProjectileSystem(_store, collision);
+        _damage = new DamageSystem(_store);
+        _encounter = new EncounterSystem(_store, _factory, _brains);
 
         _sounds = new SoundBank();
-        _feedback = new FeedbackSystem(_store, _vfx, _combatCamera, _sounds);
-        _fighters = new FighterRenderer(GraphicsDevice, _store, model, Content.Load<Texture2D>("Models/duelist_skin"), _poses, WeaponMeshes.BuildSword(GraphicsDevice), Sun);
+        _feedback = new FeedbackSystem(_store, _vfx, _combatCamera, _sounds, _numbers, _poses);
+        _fighters = new FighterRenderer(GraphicsDevice, _store, model, Content.Load<Texture2D>("Models/duelist_skin"), _poses, WeaponMeshes.Build(GraphicsDevice), Sun);
         _cameraSystem = new FollowCameraSystem(collision);
-        _hud = new Hud(_controls);
+        _hud = new Hud(_controls, _store, _encounter);
         _vfxRenderer = new VfxRenderer(GraphicsDevice, Content);
         _post = new PostProcess(GraphicsDevice, Content);
         _lit = new LitEffect(Content, Sun, Night);
 
         _batch = new SpriteBatch(GraphicsDevice);
         _font = Content.Load<SpriteFont>("Fonts/Tahoma_14");
+        _large = Content.Load<SpriteFont>("Fonts/Tahoma_Bold_36");
         _white = new Texture2D(GraphicsDevice, 1, 1);
         _white.SetData(new[] { Color.White });   // the array overload: DesktopGL 3.8.6.1 lacks the span one the reference assembly offers
 
         ApplyToggles();
-        Restart();
+        Restart(FirstMode);
     }
 
-    private void Restart()
+    private void Restart(EncounterMode mode)
     {
+        _projectiles.Clear();
+        _encounter.Start(mode);
         if (_store.World.IsAlive(_store.Player))
             _factory.Remove(_store.Player);
         _factory.CreatePlayer(Arena.Start, 0f);
         _camera = new FollowCamera { Yaw = 0f, Pitch = MathHelper.ToRadians(_cameraSettings.DefaultPitchDegrees) };
-        _accumulator = 0f;
-        _store.CueCount = 0;
+        _accumulator = _downTime = 0f;
+        _store.CueCount = _store.Combo = 0;
+        _store.SlowTime = _store.WitchTime = 0f;
         _vfx.Clear();
+        _numbers.Clear();
+        _feedback.BannerTime = 0f;
+        if (mode != EncounterMode.Waves)
+            _encounter.Step(Step);
     }
 
     protected override void Update(GameTime gameTime)
@@ -168,45 +207,127 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             }
         }
         if (s.Pressed[_controls.Restart])
-            Restart();
+            Restart(_encounter.Mode);
+        if (s.Pressed[_controls.Mode])
+            Restart((EncounterMode)(((int)_encounter.Mode + 1) % (int)EncounterMode.Alone));
 
         _time += dt;
         _controls.UpdateFrame(dt);
-        _cameraSystem.Look(ref _camera, s.Value[_controls.Look], s.Delta[_controls.Look], _cameraSettings, dt);
+        _lockOn.Update(s.Pressed[_controls.LockOn], s.Value[_controls.Look], s.Delta[_controls.Look], _camera.Position, _camera.Yaw);
+        var locked = Locked(out var target);
+        if (!locked)
+            _cameraSystem.Look(ref _camera, s.Value[_controls.Look], s.Delta[_controls.Look], _cameraSettings, dt);
 
-        _accumulator += dt;
+        // Slow motion slows the fight's steps, not the hand or the eye.
+        var rate = 1f;
+        if (_store.SlowTime > 0f)
+        {
+            _store.SlowTime -= dt;
+            // Back up to speed over its last moments, so it doesn't snap.
+            rate = MathHelper.Lerp(1f, _store.SlowRate, MathHelper.Clamp(_store.SlowTime / 0.12f, 0f, 1f));
+        }
+        var simulated = dt * rate;
+        _accumulator += simulated;
         while (_accumulator >= Step)
         {
             StepFight();
             _accumulator -= Step;
         }
+        if (!_store.IsAlive(_store.Player))
+        {
+            _downTime += dt;
+            if (_downTime > 3.5f)
+                Restart(_encounter.Mode);
+        }
 
+        // Presentation, on real time where it should outlive slow motion.
         _feedback.Consume(_camera.Position, _view);
-        _fighters.Pose(_accumulator / Step, dt);
-        _vfx.Update(dt);
-        Embers(dt);
-        Follow(dt);
+        _fighters.Pose(_accumulator / Step, simulated, dt);
+        _vfx.Update(simulated);
+        _numbers.Update(dt);
+        _sounds.Update(dt);
+        _feedback.Hurt = MathF.Max(0f, _feedback.Hurt - dt * 1.6f);
+        _grey += ((_store.WitchTime > 0.1f ? 0.72f : 0f) - _grey) * (1f - MathF.Exp(-9f * dt));
+        Embers(simulated);
+        Follow(locked, target, dt);
     }
 
     /// <summary>One step of the fight: every system, in order.</summary>
     private void StepFight()
     {
-        _controls.Read(_camera.Yaw, out _store.World.Get<CharacterCommand>(_store.Player), out _store.World.Get<FighterIntent>(_store.Player));
-        _actions.Step(Step);
-        _movement.Step(Step);
+        _clock.Step(Step);
+        ReadPlayer();
+        _brains.Step(Step, _camera.Yaw);
+        _actions.Step();
+        _projectiles.Launch();
+        _movement.Step();
+        _hits.Step();
+        _projectiles.Step(Step);
+        _damage.Step();
+        for (int i = 0; i < _damage.DeathCount; ++i)
+            _feedback.Fall(in _damage.Deaths[i]);
+        _damage.DeathCount = 0;
         _fighters.SampleTrails();
+        _fighters.StepFallen(Step);
+        _encounter.Step(Step);
     }
 
-    private void Follow(float dt)
+    /// <summary>The player's brain: the buttons.</summary>
+    private void ReadPlayer()
     {
+        if (!_store.IsAlive(_store.Player))
+            return;
+        var world = _store.World;
+        ref var command = ref world.Get<CharacterCommand>(_store.Player);
+        ref var intent = ref world.Get<FighterIntent>(_store.Player);
+        if (Demo)
+            _demo.Read(Step, _encounter.Mode != EncounterMode.Duel, out command, out intent);
+        else
+            _controls.Read(_camera.Yaw, out command, out intent);
+        if (!Locked(out var target))
+            return;
+        intent.Target = target;
+        intent.HasTarget = true;
+        // Locked on, the player circles the target facing it, except at a sprint.
+        if (!command.Sprint)
+        {
+            command.Face = true;
+            command.FaceYaw = CombatStore.YawOf(CombatStore.Flat(world.Get<CharacterBody>(target).Position - world.Get<CharacterBody>(_store.Player).Position));
+        }
+    }
+
+    private bool Locked(out Entity target)
+    {
+        target = default;
+        if (!_store.IsAlive(_store.Player))
+            return false;
+        var lockOn = _store.World.Get<LockOn>(_store.Player);
+        target = lockOn.Target;
+        return lockOn.Active && _store.IsAlive(target);
+    }
+
+    private void Follow(bool locked, Entity target, float dt)
+    {
+        if (!_store.World.IsAlive(_store.Player))
+            return;
         var body = _store.World.Get<CharacterBody>(_store.Player);
-        var position = Vector3.Lerp(_store.World.Get<PreviousBody>(_store.Player).Value.Position, body.Position, _accumulator / Step);
+        var visual = _store.World.Get<Visual>(_store.Player).Data;
+        var position = visual.Fallen
+            ? visual.RenderPosition with { Y = 0f }
+            : Vector3.Lerp(_store.World.Get<PreviousBody>(_store.Player).Value.Position, body.Position, _accumulator / Step);
+        if (locked && _store.IsAlive(target))
+            CombatCamera.Frame(ref _camera, position, _store.World.Get<CharacterBody>(target).Position, dt);
         // A lunge is not a run: the camera leads steady movement, and lets strikes pull away from it.
         var steady = _store.World.Get<ActionState>(_store.Player).Kind == ActionKind.Free;
         var follow = new FollowTarget { Position = position, Velocity = steady ? body.Velocity : Vector3.Zero, IsGrounded = true, LastGroundHeight = 0f };
         _cameraSystem.Follow(ref _camera, in follow, _cameraSettings, dt);
         _combatCamera.Update(dt);
-        _view = _combatCamera.Shake(_camera.View);
+        var action = _store.World.Get<ActionState>(_store.Player);
+        var finishing = _store.IsAlive(_store.Player) && CombatStore.IsFinishing(in action);
+        // Once it kills, the victim is thrown: the picture stays on where they stood.
+        if (finishing && _store.IsAlive(action.Target))
+            _finished = _store.World.Get<CharacterBody>(action.Target).Position;
+        _view = _combatCamera.Shake(_combatCamera.Stage(_camera.View, finishing, position, _finished, Arena.Radius - 0.4f, dt));
     }
 
     /// <summary>The braziers' fire.</summary>
@@ -233,9 +354,13 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     private void ApplyToggles()
     {
         var settings = _store.Settings;
+        settings.HitStop = _toggles[StudyToggle.HitStop];
         settings.Buffering = _toggles[StudyToggle.Buffering];
         settings.Cancels = _toggles[StudyToggle.Cancels];
-        _combatCamera.Enabled = _toggles[StudyToggle.CameraShake];
+        settings.AimAssist = _toggles[StudyToggle.AimAssist];
+        settings.SlowMotion = _toggles[StudyToggle.SlowMotion];
+        _combatCamera.Enabled = _toggles[StudyToggle.CameraKick];
+        _poses.Reactions = _toggles[StudyToggle.Reactions];
         _feedback.Effects = _fighters.Trails = _toggles[StudyToggle.Effects];
         _sounds.Enabled = _toggles[StudyToggle.Sound];
     }
@@ -247,7 +372,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         var width = device.PresentationParameters.BackBufferWidth;
         var height = device.PresentationParameters.BackBufferHeight;
         var projection = Matrix.CreatePerspectiveFieldOfView(
-            MathHelper.ToRadians(_cameraSettings.FieldOfViewDegrees), width / (float)height, 0.08f, 120f);
+            MathHelper.ToRadians(_cameraSettings.FieldOfViewDegrees - _combatCamera.Zoom), width / (float)height, 0.08f, 120f);
         var viewProjection = _view * projection;
         var eye = Matrix.Invert(_view).Translation;
 
@@ -259,6 +384,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         }
         _vfx.AddLightsTo(_lights);
         _vfxRenderer.Begin(eye, _view);
+        DrawProjectiles();
 
         _post.BeginScene(width, height, Night);
         device.BlendState = BlendState.Opaque;
@@ -268,20 +394,47 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _lit.ApplyStatic(Matrix.Identity, LitPass.Solid);
         _arena.Draw(device);
         _fighters.DrawShadows(_lit);
-        _fighters.Draw(_lit, _camera.TargetFade(_cameraSettings));
+        _fighters.Draw(_lit, _store.World.IsAlive(_store.Player) ? _store.World.Get<Visual>(_store.Player).Data : null, _camera.TargetFade(_cameraSettings));
 
         _fighters.AddTrails(_vfxRenderer);
         _vfxRenderer.Add(_vfx);
         _vfxRenderer.Draw(viewProjection);
 
+        _post.Punch = _combatCamera.Punch;
+        _post.Grey = _grey;
+        var low = PlayerHealth is > 0f and < 30f ? 0.25f + 0.1f * MathF.Sin(_time * 5f) : 0f;
+        _post.Edge = new Vector4(0.62f, 0.05f, 0.04f, MathHelper.Clamp(_feedback.Hurt * 0.75f + low, 0f, 0.7f));
         _post.EndScene();
 
         _batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
         if (!_menu.IsOpen && ShowHud)
-            _hud.Draw(_batch, _font, _white, viewport, _toggles);
+        {
+            _numbers.Draw(_batch, _large, viewport, _view, projection);
+            _hud.Draw(_batch, _font, _large, _white, viewport, _toggles, _feedback, _view, projection, (float)gameTime.ElapsedGameTime.TotalSeconds);
+        }
         _menu.Draw(_batch, _font, _white, viewport.Bounds);
         _batch.End();
         base.Draw(gameTime);
+    }
+
+    private void DrawProjectiles()
+    {
+        var alpha = _accumulator / Step;
+        foreach (ref var chunk in _store.World.Query(in _store.Projectiles).GetChunkIterator())
+        {
+            var projectiles = chunk.GetSpan<Projectile>();
+            for (int i = 0; i < chunk.Count; ++i)
+            {
+                ref readonly var p = ref projectiles[i];
+                var at = Vector3.Lerp(p.PreviousPosition, p.Position, alpha);
+                var color = p.Shot.Color * 1.8f;
+                _lights.Add(at, p.Shot.Color * 1.4f, 5f);
+                _vfxRenderer.Glow(at, 0.55f, new Vector4(color * 0.6f, 0f));
+                _vfxRenderer.Glow(at, 0.2f, new Vector4(color + Vector3.One * 1.5f, 0f));
+                _vfxRenderer.Streak(at + p.Velocity * 0.008f, at - p.Velocity * 0.055f, 0.13f, new Vector4(color, 0f));
+                _vfxRenderer.Glow(at, 0.7f, new Vector4(color, 0f), VfxShape.Star, p.Age * 9f);
+            }
+        }
     }
 
     protected override void UnloadContent()

@@ -13,7 +13,7 @@ public sealed class WeaponChecks(FighterRig rig)
     public float Wrist, Elbow, ElbowOut, Swing;
     /// <summary>Centimetres of the weapon inside its holder.</summary>
     public float Inside;
-    /// <summary>While a move cuts, degrees between the edge and its travel, and between the weapon drawn and the one simulated.</summary>
+    /// <summary>While a move cuts, degrees between the edge and its travel, and between the weapon drawn and the one that hits.</summary>
     public float EdgeOff, BladeOff;
 
     private Vector3 _lastTip;
@@ -35,7 +35,7 @@ public sealed class WeaponChecks(FighterRig rig)
         var tip = Vector3.Transform(Vector3.Up * length * 0.8f, visual.Weapon);
         var travel = tip - _lastTip;
         _lastTip = tip;
-        if (view.Move is not { } move || view.ClipTime <= move.ActiveStart || view.ClipTime >= move.ActiveEnd)
+        if (view.Move is not { ActiveEnd: > 0f } move || view.ClipTime <= move.ActiveStart || view.ClipTime >= move.ActiveEnd)
             return;
         travel -= visual.Weapon.Up * Vector3.Dot(travel, visual.Weapon.Up);
         if (travel.Length() > 0.03f)

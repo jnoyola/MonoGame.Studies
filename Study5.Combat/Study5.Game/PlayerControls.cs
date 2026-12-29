@@ -28,7 +28,7 @@ public sealed class PlayerControls
     public readonly int Gameplay, Menu, Study;
 
     // Gameplay actions.
-    public readonly int Move, Look, Light, Heavy, Dodge, Block, Sprint, Pause, Restart;
+    public readonly int Move, Look, Light, Heavy, Dodge, Block, Bolt, Nova, LockOn, Sprint, Pause, Restart, Mode;
     // Menu actions.
     public readonly int Navigate, Submit, Cancel;
     // Study toggles (A/B comparisons of each technique).
@@ -51,9 +51,13 @@ public sealed class PlayerControls
         Heavy = s.AddAction("Heavy attack", InputActionKind.Button, Gameplay);
         Dodge = s.AddAction("Dodge", InputActionKind.Button, Gameplay);
         Block = s.AddAction("Block", InputActionKind.Button, Gameplay);
+        Bolt = s.AddAction("Bolt", InputActionKind.Button, Gameplay);
+        Nova = s.AddAction("Nova", InputActionKind.Button, Gameplay);
+        LockOn = s.AddAction("Lock on", InputActionKind.Button, Gameplay);
         Sprint = s.AddAction("Sprint", InputActionKind.Button, Gameplay);
         Pause = s.AddAction("Pause", InputActionKind.Button, Gameplay);
         Restart = s.AddAction("Restart", InputActionKind.Button, Gameplay);
+        Mode = s.AddAction("Mode", InputActionKind.Button, Gameplay);
 
         Navigate = s.AddAction("Navigate", InputActionKind.Vector2, Menu);
         Submit = s.AddAction("Submit", InputActionKind.Button, Menu);
@@ -80,9 +84,13 @@ public sealed class PlayerControls
         Bind(Heavy, InputControl.Mouse(MouseButton.Right), P(Buttons.Y));
         Bind(Dodge, K(Keys.Space), P(Buttons.A));
         Bind(Block, K(Keys.Q), P(Buttons.LeftShoulder));
+        Bind(Bolt, K(Keys.E), P(Buttons.RightShoulder));
+        Bind(Nova, K(Keys.F), P(Buttons.B));
+        Bind(LockOn, K(Keys.Tab), P(Buttons.RightStick));
         Bind(Sprint, K(Keys.LeftShift), P(Buttons.LeftStick));
         Bind(Pause, K(Keys.Escape), P(Buttons.Start));
         Bind(Restart, K(Keys.R), P(Buttons.Back));
+        Bind(Mode, K(Keys.T), P(Buttons.DPadUp));
 
         // Menu: arrows, WASD, the d-pad and the left stick (past half its throw, so it steps cleanly).
         s.AddBinding(InputBinding.Keys(Navigate, K(Keys.Up), K(Keys.Down), K(Keys.Left), K(Keys.Right)));
@@ -150,6 +158,8 @@ public sealed class PlayerControls
             Light = s.ConsumePress(Light),
             Heavy = s.ConsumePress(Heavy),
             Dodge = s.ConsumePress(Dodge),
+            Bolt = s.ConsumePress(Bolt),
+            Nova = s.ConsumePress(Nova),
             HeavyHeld = s.Held[Heavy],
             BlockHeld = s.Held[Block],
             Direction = move,
@@ -162,19 +172,27 @@ public sealed class PlayerControls
 /// <summary>The study's A/B toggles: each technique on (default) or off, to compare in motion.</summary>
 public static class StudyToggle
 {
-    public const int CameraShake = 0;
-    public const int Effects = 1;
-    public const int Buffering = 2;
-    public const int Cancels = 3;
-    public const int Sound = 4;
-    public const int Count = 5;
+    public const int HitStop = 0;
+    public const int CameraKick = 1;
+    public const int Reactions = 2;
+    public const int Effects = 3;
+    public const int Buffering = 4;
+    public const int Cancels = 5;
+    public const int AimAssist = 6;
+    public const int SlowMotion = 7;
+    public const int Sound = 8;
+    public const int Count = 9;
 
     public static readonly string[] Names =
     [
-        "Camera shake",
-        "Trails, dust, light",
+        "Hit stop",
+        "Camera shake and kick",
+        "Hit reactions",
+        "Trails, sparks, light",
         "Input buffering",
         "Cancels",
+        "Aim assist",
+        "Slow motion",
         "Sound",
     ];
 }

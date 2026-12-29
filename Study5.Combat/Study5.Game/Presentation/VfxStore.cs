@@ -30,7 +30,7 @@ public struct FlashLight
 /// <summary>
 /// The fight's translucent effects: a small pool of particles and brief lights. Study 2's effects engine
 /// (emitters, batches, sorting, lit smoke) is what a game would use; this is just enough of it to judge a
-/// blow by, in one unsorted draw.
+/// hit by, in one unsorted draw.
 /// </summary>
 public sealed class VfxStore
 {

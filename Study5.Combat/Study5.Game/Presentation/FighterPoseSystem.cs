@@ -13,20 +13,24 @@ public struct FighterView
     public float Yaw;
     public WeaponPose Pose;
     public ActionKind Kind;
+    public float Time, Length;
     public MoveDefinition? Move;
     /// <summary>The action's time between the last two steps, and the way it goes.</summary>
     public float ClipTime;
     public Vector2 Heading;
     /// <summary>How much of an attack's step is still to come, in the world: the feet go straight there.</summary>
     public Vector3 StepAhead;
-    /// <summary>The frame's time.</summary>
+    /// <summary>Someone to fight is near: the weapon is up.</summary>
+    public bool Alert;
+    /// <summary>The frame's time on this fighter's clock.</summary>
     public float Dt;
 }
 
 /// <summary>
 /// Poses a fighter each frame: its locomotion, with the hips turned toward the movement, then the clip of
-/// what it is doing if there is one, then the arms and feet put where the simulation has them. For a move
-/// without a clip the trunk takes up the written weapon pose too; posing from a few keys is Overgrowth's approach (David Rosen, "An Indie Approach to Procedural Animation", GDC 2014).
+/// what it is doing if there is one, then the arms and feet put where the simulation has them, and hits tip
+/// the whole. For a move without a clip the trunk takes up the written weapon pose too; posing from a few keys
+/// is Overgrowth's approach (David Rosen, "An Indie Approach to Procedural Animation", GDC 2014).
 /// </summary>
 public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, LocomotionSettings locomotion)
 {
@@ -37,10 +41,13 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
 
     public readonly WeaponChecks Checks = new(rig);
 
-    public void Update(FighterVisual visual, in FighterView view)
+    /// <summary>Hit reactions can be switched off to compare.</summary>
+    public bool Reactions = true;
+
+    public void Update(FighterVisual visual, in FighterView view, float dt)
     {
         var scale = visual.Definition.Scale;
-        visual.Age += view.Dt;
+        visual.Age += dt;
         Locomotion(visual, in view, out var speed);
         Act(visual, in view);
         visual.Pose.Sample(ref visual.Animation, ref _animations);
@@ -51,8 +58,17 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
             PoseEditing.Turn(m, rig.Hips, Matrix.CreateRotationY(visual.RollYaw * visual.ClipWeight));
 
         Weights(visual, in view, speed);
+        Springs(visual, dt);
 
         var position = view.Position;
+        if (visual.Shudder > 0f)
+        {
+            // Held by hit stop, the one struck shakes (Smash Bros.), so the pause reads as force.
+            visual.Shudder -= dt;
+            var side = Vector3.Normalize(Vector3.Cross(Vector3.Up, visual.ReelDirection + new Vector3(1e-4f, 0f, 0f)));
+            position += side * (MathF.Sin(visual.Age * 190f) * 0.035f);
+        }
+        visual.RenderPosition = position;
         var yaw = view.Yaw + view.Pose.Spin * visual.PoseWeight;
         visual.World = Matrix.CreateScale(scale) * Matrix.CreateRotationY(yaw) * Matrix.CreateTranslation(position);
 
@@ -64,8 +80,28 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
         // The weapon is drawn from the hand that ended up holding it.
         WeaponHold.Settle(rig, m, visual.Slant, visual.Definition.WeaponLength);
         visual.Weapon = WeaponHold.InHand(in m[rig.RightArm.End.Bone], in rig.RightFist, visual.Slant, visual.Turned) * visual.World;
-        Checks.Measure(m, visual, in view);
+        if (visual.Definition == Roster.Hero)
+            Checks.Measure(m, visual, in view);
         visual.Pose.ComputeSkinning();
+    }
+
+    /// <summary>Lays a fallen fighter's skeleton on its ragdoll.</summary>
+    public void UpdateFallen(FighterVisual visual, float alpha, float dt)
+    {
+        visual.Age += dt;
+        var m = visual.Pose.ModelTransforms;
+        visual.Ragdoll.Fit(rig, m, visual.Pose.BoneCount, alpha);
+        visual.World = Matrix.Identity;
+        visual.RenderPosition = visual.Ragdoll.Centre;
+        visual.Weapon = WeaponHold.InHand(in m[rig.RightArm.End.Bone], in rig.RightFist, visual.Slant, visual.Turned, visual.Definition.Scale);
+        visual.Pose.ComputeSkinning();
+    }
+
+    public void BeginFall(FighterVisual visual, float scale, Vector3 velocity, Vector3 blow, Vector3 point)
+    {
+        visual.Ragdoll.Begin(rig, visual.Pose.ModelTransforms, visual.Pose.BoneCount, visual.World, scale, velocity, blow, point);
+        visual.Fallen = true;
+        visual.Trail.Break();
     }
 
     /// <summary>
@@ -92,7 +128,9 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
         }
         else
             AnimationPlayer.Play(ref animation, _animations, AnimationLayer.Base, locomotion.IdleClip, transitionDuration: locomotion.TransitionTime);
-        AnimationPlayer.Play(ref animation, _animations, AnimationLayer.AdditiveBase, "hand_closed_left", transitionDuration: 0.08f);
+        // Not asked for, the fist opens.
+        if (view.Move is not { OpenHand: true })
+            AnimationPlayer.Play(ref animation, _animations, AnimationLayer.AdditiveBase, "hand_closed_left", transitionDuration: 0.08f);
         AnimationPlayer.Play(ref animation, _animations, AnimationLayer.AdditiveBase, "hand_closed_right", transitionDuration: 0f);
         AnimationPlayer.UpdateTime(ref animation, view.Dt);
         visual.HipYaw += (wanted - visual.HipYaw) * Approach(14f, view.Dt);
@@ -100,7 +138,7 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
 
     /// <summary>
     /// The clip of what the fighter is doing, over the locomotion. Its time comes from the action and not
-    /// from a clock of its own, so it holds through a charge, and strikes when the blow does.
+    /// from a clock of its own, so it holds through hit stop and a charge, and strikes when the hit does.
     /// </summary>
     private void Act(FighterVisual visual, in FighterView view)
     {
@@ -108,7 +146,7 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
         {
             if (visual.RollTime < 0f || view.ClipTime < visual.RollTime - 0.1f)
             {
-                // Backward, the same roll played backward goes over the back, and the eyes stay ahead.
+                // Backward, the same roll played backward goes over the back, and the eyes stay on the enemy.
                 var off = MathHelper.WrapAngle(CombatStore.YawOf(view.Heading) - view.Yaw);
                 visual.RollsBack = MathF.Abs(off) > MathHelper.ToRadians(110f);
                 visual.RollYaw = visual.RollsBack ? MathHelper.WrapAngle(off + MathHelper.Pi) : off;
@@ -136,6 +174,13 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
             at = track.At(view.ClipTime);
             weight = track.WeightAt(view.ClipTime, view.Move.Duration);
         }
+        else if (view.Kind == ActionKind.Stagger && Reactions)
+        {
+            clip = MoveLibrary.Struck;
+            var t = view.ClipTime / MathF.Max(view.Length, 0.01f);
+            at = clip.At(t);
+            weight = loose = clip.WeightAt(t, 1f);
+        }
 
         visual.ClipWeight += (weight - visual.ClipWeight) * Approach(weight > visual.ClipWeight || view.Kind == ActionKind.Attack ? 40f : 18f, view.Dt);
         // Into an attack the arms take the weapon at once, as it is about to strike.
@@ -161,7 +206,7 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
     private static void Weights(FighterVisual visual, in FighterView view, float speed)
     {
         var acting = view.Kind != ActionKind.Free;
-        var pose = acting ? 1f : 0f;
+        var pose = acting || (view.Alert && speed < 2.6f) ? 1f : 0f;
         // Into an action almost at once: the blade must be where the simulation has it before it strikes.
         visual.CarryRun += (MathHelper.Clamp((speed - 0.5f) / 2.5f, 0f, 1f) - visual.CarryRun) * Approach(9f, view.Dt);
         // Only a move needs its hands at a place. Else they go with the shoulders, which the stride swings about.
@@ -170,6 +215,30 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
         visual.PoseWeight += (pose - visual.PoseWeight) * Approach(acting ? 45f : 9f, view.Dt);
         var feet = view.Kind == ActionKind.Dodge || visual.RollTime >= 0f ? 0f : acting || speed < 2.6f ? 1f : 0f;
         visual.FootWeight += (feet - visual.FootWeight) * Approach(view.Kind == ActionKind.Attack ? 60f : acting ? 30f : 12f, view.Dt);
+    }
+
+    private void Springs(FighterVisual visual, float dt)
+    {
+        if (!Reactions)
+        {
+            visual.Lean = visual.LeanVelocity = Vector3.Zero;
+            visual.Twist = visual.TwistVelocity = 0f;
+            visual.Shudder = 0f;
+            return;
+        }
+        // Runs on real time: the body gives while hit stop holds the feet, which keeps the pause alive.
+        const float stiffness = 190f, damping = 15f;
+        dt = MathF.Min(dt, 1f / 30f);
+        for (int i = 0; i < 2; ++i)
+        {
+            var h = dt * 0.5f;
+            visual.LeanVelocity += (visual.Lean * -stiffness - visual.LeanVelocity * damping) * h;
+            visual.Lean += visual.LeanVelocity * h;
+            visual.TwistVelocity += (visual.Twist * -stiffness - visual.TwistVelocity * damping) * h;
+            visual.Twist += visual.TwistVelocity * h;
+        }
+        if (visual.Lean.Length() > 0.8f)
+            visual.Lean = Vector3.Normalize(visual.Lean) * 0.8f;
     }
 
     private void TurnHips(Matrix[] m, FighterVisual visual)
@@ -195,8 +264,15 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
                 m[bone].Translation += shift;
         }
 
-        var lean = Vector3.Backward * (pose.Lean * w) + Vector3.Right * (pose.Roll * w);
-        if (view.Kind == ActionKind.Dodge)
+        var lean = Vector3.Backward * (pose.Lean * w) + Vector3.Right * (pose.Roll * w) + visual.Lean;
+        if (view.Kind == ActionKind.Stagger && Reactions)
+        {
+            // Thrown back the way it was struck, and slowly up again.
+            var local = Vector3.TransformNormal(visual.ReelDirection, Matrix.CreateRotationY(-view.Yaw));
+            var t = MathHelper.Clamp(view.Time / MathF.Max(view.Length, 0.01f), 0f, 1f);
+            lean += local * (0.3f * MathF.Sin(MathF.PI * MathF.Pow(t, 0.45f)));
+        }
+        else if (view.Kind == ActionKind.Dodge)
         {
             // Into the dash, whichever way it goes.
             var local = Vector3.TransformNormal(view.Velocity, Matrix.CreateRotationY(-view.Yaw));
@@ -204,14 +280,14 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
         }
         var angle = lean.Length();
         var tip = angle > 1e-4f ? lean / angle : Vector3.Backward;
-        var twist = pose.Twist * w;
+        var twist = pose.Twist * w + visual.Twist;
 
         PoseEditing.Turn(m, rig.Hips, Matrix.CreateRotationY(twist * 0.28f) * PoseEditing.Tip(tip, angle * 0.2f));
         var part = Matrix.CreateRotationY(twist * 0.24f) * PoseEditing.Tip(tip, angle * 0.27f);
         PoseEditing.Turn(m, rig.Spine, part);
         PoseEditing.Turn(m, rig.Spine1, part);
         PoseEditing.Turn(m, rig.Spine2, part);
-        // The eyes stay ahead while the shoulders turn.
+        // The eyes stay on the enemy while the shoulders turn.
         var level = PoseEditing.Tip(tip, -angle * 0.3f) * Matrix.CreateRotationY(-MathHelper.Clamp(twist, -1.1f, 1.1f) * 0.42f);
         PoseEditing.Turn(m, rig.Neck, level);
         PoseEditing.Turn(m, rig.Head, level);
@@ -237,7 +313,7 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
             Plant(ref r, Vector3.Transform(m[rig.RightLeg.End.Bone].Translation, visual.World), yaw, position.Y);
             visual.FeetPlaced = true;
         }
-        var quick = view.Kind == ActionKind.Attack;
+        var quick = view.Kind is ActionKind.Attack or ActionKind.Stagger or ActionKind.Held;
         var duration = quick ? 0.11f : MathHelper.Lerp(0.24f, 0.15f, MathHelper.Clamp(speed / 2.5f, 0f, 1f));
         var leftOff = Off(in l, left, yaw) / scale;
         var rightOff = Off(in r, right, yaw) / scale;

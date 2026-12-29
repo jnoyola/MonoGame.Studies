@@ -39,6 +39,7 @@ public class Builder : ContentBuilder
         content.Include("Effects/PostProcess.fx");
 
         content.Include("Fonts/Tahoma_14.spritefont");
+        content.Include("Fonts/Tahoma_Bold_36.spritefont");
 
         content.Include(
             "Models/duelist.glb",
@@ -61,6 +62,10 @@ public class Builder : ContentBuilder
                     new() { Name = "backhand", WrapMode = WrapMode.Clamp },
                     new() { Name = "overhead", WrapMode = WrapMode.Clamp },
                     new() { Name = "roll", WrapMode = WrapMode.Clamp },
+                    new() { Name = "hit_reaction", WrapMode = WrapMode.Clamp },
+                    new() { Name = "cast_right", WrapMode = WrapMode.Clamp },
+                    new() { Name = "cast_left", WrapMode = WrapMode.Clamp },
+                    new() { Name = "ground_slam", WrapMode = WrapMode.Clamp },
                     new() { Name = "hand_closed_left", WrapMode = WrapMode.Clamp },
                     new() { Name = "hand_closed_right", WrapMode = WrapMode.Clamp },
                 ],

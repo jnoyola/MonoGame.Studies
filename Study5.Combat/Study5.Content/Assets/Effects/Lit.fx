@@ -1,5 +1,5 @@
 // Lit.fx: the opaque scene, static and skinned. One sun, a sky and ground ambient, up to eight point
-// lights (braziers, blows) and fog, per pixel, in HDR: PostProcess.fx blooms what passes 1.
+// lights (braziers, sparks, spells) and fog, per pixel, in HDR: PostProcess.fx blooms what passes 1.
 
 #include "Macros.fxh"
 
@@ -21,8 +21,10 @@ float2 FogRange;         // start, 1 / length
 float4 LightPosition[MAX_LIGHTS];   // xyz, 1 / radius
 float3 LightColor[MAX_LIGHTS];
 
+float3 Tint;
 float3 Glow;             // what a fighter's visor shines with, where its picture's alpha is 0
 float3 RimColor;
+float4 Flash;            // rgb, amount: the white-out of a hit
 float Fade;              // dithered: 1 draws every pixel, 0 none
 float2 ViewportSize;
 
@@ -98,11 +100,12 @@ float3 Shade(VSOutput pin, float4 albedo, float3 shine)
         // Wrapped a little past the edge, so a light behind a body still outlines it.
         light += LightColor[i] * (reach * reach * saturate(dot(n, to / max(distance, 1e-3)) * 0.8 + 0.2));
     }
-    float3 color = albedo.rgb * light;
+    float3 color = albedo.rgb * Tint * light;
     // A rim against the dark: fighters must stand out from the arena at a glance.
     float edge = 1 - saturate(dot(n, v));
     color += RimColor * (edge * edge * edge * saturate(n.y * 0.5 + 0.6));
     color = lerp(shine, color, albedo.a);
+    color = lerp(color, Flash.rgb, Flash.a * (0.55 + 0.45 * edge));
     return lerp(color, FogColor, saturate((length(view) - FogRange.x) * FogRange.y));
 }
 

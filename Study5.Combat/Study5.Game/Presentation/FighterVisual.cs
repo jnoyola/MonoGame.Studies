@@ -28,8 +28,8 @@ public struct ArmSwing
 }
 
 /// <summary>
-/// Everything a fighter's drawing keeps between frames: its animation, pose, feet and weapon trail.
-/// Nothing here feeds back into the fight.
+/// Everything a fighter's drawing keeps between frames: its animation, pose, feet, the wobble of the last
+/// hit, its ragdoll and weapon trail. Nothing here feeds back into the fight.
 /// </summary>
 public sealed class FighterVisual(Model model, FighterDefinition definition)
 {
@@ -59,10 +59,35 @@ public sealed class FighterVisual(Model model, FighterDefinition definition)
     public bool Backpedals;
     public SteppingFoot LeftFoot, RightFoot;
     public bool FeetPlaced;
+
+    // The wobble of a hit: a damped spring that tips the trunk the way it was struck (additive hit
+    // reactions, on top of whatever else the body is doing).
+    public Vector3 Lean, LeanVelocity;
+    public float Twist, TwistVelocity;
+    /// <summary>The way the current stagger was struck, in the world.</summary>
+    public Vector3 ReelDirection;
+    /// <summary>Seconds left of shaking on the spot while hit stop holds it.</summary>
+    public float Shudder;
+
+    /// <summary>1 white-hot from a hit, dying to 0, and in what colour.</summary>
+    public float Flash;
+    public Vector3 FlashColor;
+    public float Fade = 1f;
     public float Age;
 
+    public bool Fallen;
+    public readonly Ragdoll Ragdoll = new();
     public readonly WeaponTrail Trail = new();
 
     // Results, in the world.
     public Matrix World, Weapon;
+    public Vector3 RenderPosition;
+
+    /// <summary>Strikes the spring: tips the trunk along a direction in the world, for a fighter facing a way.</summary>
+    public void Strike(Vector3 direction, float strength, float yaw, float side)
+    {
+        var local = Vector3.TransformNormal(direction, Matrix.CreateRotationY(-yaw));
+        LeanVelocity += new Vector3(local.X, 0f, local.Z) * strength;
+        TwistVelocity += side * strength * 0.7f;
+    }
 }

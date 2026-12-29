@@ -1,4 +1,4 @@
-# A chain and a heavy seen from two sides, then a dodge and a block
+# Alone (start with --alone): a chain and a heavy seen from two sides, then a dodge and a block
 f5 PadRightStick 1,0
 f50 PadRightStick 0,0
 f70 PadX down

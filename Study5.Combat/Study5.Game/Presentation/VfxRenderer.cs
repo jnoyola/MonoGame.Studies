@@ -20,7 +20,7 @@ public struct VfxVertex : IVertexType
     readonly VertexDeclaration IVertexType.VertexDeclaration => Declaration;
 }
 
-/// <summary>Builds the particles' and trails' quads each frame and draws them all at once.</summary>
+/// <summary>Builds the particles', trails' and spells' quads each frame and draws them all at once.</summary>
 public sealed class VfxRenderer : IDisposable
 {
     private const int MaxQuads = 6000;

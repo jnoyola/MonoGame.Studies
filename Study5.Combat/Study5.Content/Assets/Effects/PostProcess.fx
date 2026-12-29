@@ -90,15 +90,26 @@ float4 PSUpsample(VSOutput pin) : SV_Target0
     return float4(s / 16.0, 1.0);
 }
 
-// The last word on the picture: bloom, tone and a vignette.
+// The last word on the picture, in one pass: bloom, the punch of an impact (the image pushed out from its
+// centre, colours splitting), the grey of slow motion and the red edge of being hurt.
+float Punch;
+float Grey;
+float4 Edge;        // rgb, amount
 float4 PSComposite(VSOutput pin) : SV_Target0
 {
     float2 centred = pin.UV - 0.5;
-    float3 color = SAMPLE_TEXTURE(Source, pin.UV).rgb + SAMPLE_TEXTURE(BloomTexture, pin.UV).rgb * Intensity;
+    float2 push = centred * dot(centred, centred) * Punch;
+    float3 scene;
+    scene.r = SAMPLE_TEXTURE(Source, pin.UV - push * 1.5).r;
+    scene.g = SAMPLE_TEXTURE(Source, pin.UV - push).g;
+    scene.b = SAMPLE_TEXTURE(Source, pin.UV - push * 0.5).b;
+    float3 color = scene + SAMPLE_TEXTURE(BloomTexture, pin.UV - push).rgb * Intensity;
     // A soft shoulder: bright colours roll off to white instead of clipping flat.
     color = 1 - exp(-color * 1.35);
+    color = lerp(color, dot(color, float3(0.25, 0.6, 0.15)) * float3(0.86, 0.95, 1.1), Grey);
     float rim = saturate(dot(centred, centred) * 2.6 - 0.32);
     color *= 1 - rim * 0.45;
+    color = lerp(color, Edge.rgb, rim * Edge.a);
     return float4(color, 1.0);
 }
 
