@@ -34,6 +34,8 @@ public struct DrawState
     public float Opacity;
     /// <summary>Left, top, right, bottom, in pixels.</summary>
     public Vector4 Clip;
+    /// <summary>The colour of text and icons that don't set their own.</summary>
+    public Color Ink;
     /// <summary>Moving or scaling: edges aren't rounded to whole pixels, so motion stays smooth.</summary>
     public bool Animating;
 }
@@ -91,7 +93,7 @@ public sealed class UiBatch : IDisposable
     {
         Count = 0;
         var viewport = _device.Viewport;
-        State = new DrawState { Scale = 1f, Opacity = 1f, Clip = new Vector4(0f, 0f, viewport.Width, viewport.Height) };
+        State = new DrawState { Scale = 1f, Opacity = 1f, Ink = Color.White, Clip = new Vector4(0f, 0f, viewport.Width, viewport.Height) };
     }
 
     /// <summary>A box with everything its paint has: shadow, glass or fill, border.</summary>
@@ -161,11 +163,12 @@ public sealed class UiBatch : IDisposable
         {
             var index = face.GlyphOf(text[i]);
             ref readonly var glyph = ref face.Glyphs[index];
-            if (previous >= 0)
-                pen.X += (face.Kern(previous, index) + style.Spacing) * style.Size;
+            pen.X += TextLayout.Before(face, previous, index, in style) * style.Size;
+            var advance = TextLayout.Advance(face, text[i], index, in style);
+            // A narrow digit sits in the middle of its tabular width.
             if (glyph.HasShape)
-                Glyph(in glyph, pen, style.Size, range, fill, outline, outlineWidth);
-            pen.X += glyph.Advance * style.Size;
+                Glyph(in glyph, pen + new Vector2((advance - glyph.Advance) * 0.5f * style.Size, 0f), style.Size, range, fill, outline, outlineWidth);
+            pen.X += advance * style.Size;
             previous = index;
         }
     }

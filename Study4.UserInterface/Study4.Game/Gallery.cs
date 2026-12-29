@@ -62,7 +62,7 @@ public sealed class Gallery(UiBatch batch)
     private void Cell(float x, float y, string name, BoxPaint paint)
     {
         batch.Box(new RectF(x, y, 128, 128), in paint);
-        Write(_medium, name, x + 64 - TextLayout.Measure(_medium, name, 0f) * 11f, y + 160, new TextStyle("", 22f), Muted);
+        Write(_medium, name, x + 64 - TextLayout.Measure(_medium, name, default) * 11f, y + 160, new TextStyle("", 22f), Muted);
     }
 
     private void Letters(RectF r)
@@ -109,7 +109,7 @@ public sealed class Gallery(UiBatch batch)
         ((int)((1f - left) * 100f)).TryFormat(digits, out var length);
         digits[length++] = '%';
         var number = digits[..length];
-        batch.Text(_bold, number, new Vector2(ring.Centre.X - TextLayout.Measure(_bold, number, 0f) * 22f, ring.Centre.Y + 16f), new TextStyle("", 44f), Text);
+        batch.Text(_bold, number, new Vector2(ring.Centre.X - TextLayout.Measure(_bold, number, default) * 22f, ring.Centre.Y + 16f), new TextStyle("", 44f), Text);
     }
 
     private void Card(RectF r, string title)

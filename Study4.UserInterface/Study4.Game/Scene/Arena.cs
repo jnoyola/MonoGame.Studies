@@ -81,6 +81,24 @@ public sealed class Arena
             DrawActor(enemy);
     }
 
+    /// <summary>A square picture of an actor's head and shoulders, to use in the UI.</summary>
+    public RenderTarget2D Portrait(Actor actor, int size)
+    {
+        var target = new RenderTarget2D(_device, size, size, false, SurfaceFormat.Color, DepthFormat.Depth24, 4, RenderTargetUsage.PreserveContents);
+        _device.SetRenderTarget(target);
+        _device.Clear(new Color(74, 84, 122));
+        _device.BlendState = BlendState.Opaque;
+        _device.DepthStencilState = DepthStencilState.Default;
+        _device.RasterizerState = RasterizerState.CullCounterClockwise;
+        actor.Update(0f);
+        var face = actor.Position + Vector3.Up * 1.6f;
+        var forward = Vector3.TransformNormal(Vector3.Backward, Matrix.CreateRotationY(actor.Yaw));
+        var view = Matrix.CreateLookAt(face + forward * 1.5f + Vector3.Right * 0.35f + Vector3.Up * 0.05f, face, Vector3.Up);
+        actor.Draw(view, Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(24f), 1f, 0.05f, 10f), _device.Viewport);
+        _device.SetRenderTarget(null);
+        return target;
+    }
+
     private void DrawActor(Actor actor)
     {
         actor.Draw(View, Projection, _device.Viewport);

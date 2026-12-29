@@ -52,6 +52,8 @@ public readonly record struct TextStyle(string Face, float Size)
     public float Spacing { get; init; }
     /// <summary>The distance between baselines, in ems.</summary>
     public float LineHeight { get; init; } = 1.3f;
+    /// <summary>Every digit as wide as the others, so a counting number doesn't jitter.</summary>
+    public bool Tabular { get; init; }
     public Color Outline { get; init; }
     public float OutlineWidth { get; init; }
     /// <summary>A soft copy under the letters, so text over the scene stays readable.</summary>
