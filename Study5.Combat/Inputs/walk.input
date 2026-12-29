@@ -1,0 +1,9 @@
+# Walk, then run, ahead, and to both sides
+f5 PadRightStick 1,0
+f24 PadRightStick 0,0
+f30 PadLeftStick 0,0.45
+f120 PadLeftStick 0,1
+f200 PadLeftStick 1,0
+f260 PadLeftStick -1,0
+f320 PadLeftStick 0.45,0
+f400 PadLeftStick 0,0

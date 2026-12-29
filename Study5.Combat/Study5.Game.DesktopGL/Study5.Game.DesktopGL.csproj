@@ -1,0 +1,30 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Study5.Game\Study5.Game.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MonoGame.Framework.DesktopGL" Version="3.8.6.1" />
+    <PackageReference Include="Synthapixel.MonoGame.AgentTools" Version="0.2.4" />
+  </ItemGroup>
+
+  <Target Name="BuildContent" BeforeTargets="BeforeCompile">
+    <PropertyGroup>
+      <ContentOutput>$(ProjectDir)$(OutputPath)</ContentOutput>
+      <ContentTemp>$(ProjectDir)$(IntermediateOutputPath)</ContentTemp>
+      <ContentArgs>build -p $(MonoGamePlatform) -s Assets -o $(ContentOutput) -i $(ContentTemp)</ContentArgs>
+    </PropertyGroup>
+    <!-- Restored apart, under a property of its own, so that the build after it sees the packages' tools: a fresh clone builds the first time. -->
+    <MSBuild Projects="..\Study5.Content\Study5.Content.csproj" Targets="Restore" Properties="MSBuildRestoreSessionId=Study5.Content" />
+    <MSBuild Projects="..\Study5.Content\Study5.Content.csproj" Targets="Build;Run" Properties="RunArguments=$(ContentArgs);" />
+  </Target>   
+
+</Project>
