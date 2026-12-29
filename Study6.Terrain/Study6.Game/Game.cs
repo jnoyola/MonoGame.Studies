@@ -2,12 +2,16 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Study6.Game.Cameras;
 using Study6.Game.Input;
+using Study6.Game.Rendering;
 using Study6.Game.Terrain;
 using Study6.Game.Worlds;
 
 namespace Study6.Game;
 
-/// <summary>The terrain testbed: a world to fly over. Reads the study's keys, runs each frame in order and shows the HUD.</summary>
+/// <summary>
+/// The terrain testbed: four worlds in four styles, to fly over. Reads the study's keys, runs each frame in
+/// order and shows the HUD.
+/// </summary>
 public sealed class Game : Microsoft.Xna.Framework.Game
 {
     private const float Near = 0.25f, Far = 16000f;
@@ -18,16 +22,19 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     private readonly Hud _hud;
     private readonly bool[] _toggles = [.. StudyToggle.Defaults];
 
-    private readonly WorldRecipe _world;
+    private readonly WorldPreset[] _worlds;
+    private int _world, _style;
     private TerrainScene _scene = null!;
     private FlyCamera _flight = null!;
     private bool _started;
+    private float _time;
 
     // Drawing.
     private SpriteBatch _batch = null!;
     private SpriteFont _font = null!;
     private Texture2D _white = null!;
     private string _title = "", _status = "";
+    private (int, bool)? _statusFor;
 
     public Game(LaunchOptions options)
     {
@@ -37,7 +44,6 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             PreferredBackBufferWidth = 1600,
             PreferredBackBufferHeight = 900,
             SynchronizeWithVerticalRetrace = true,
-            PreferMultiSampling = true,
             GraphicsProfile = GraphicsProfile.HiDef,
         };
         Window.AllowUserResizing = true;
@@ -45,7 +51,8 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         Content.RootDirectory = "Content";
         _input = new InputSystem(_controls.Store);
         _hud = new Hud(_controls);
-        _world = options.Adapt(WorldLibrary.Highlands);
+        _worlds = Array.ConvertAll(WorldLibrary.All, world => world with { Recipe = options.Adapt(world.Recipe) });
+        _world = Math.Clamp(options.World, 0, _worlds.Length - 1);
     }
 
     // Read by the measurement tools' HUD.
@@ -63,7 +70,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _white = new Texture2D(GraphicsDevice, 1, 1);
         _white.SetData(new[] { Color.White });   // the array overload: DesktopGL 3.8.6.1 lacks the span one the reference assembly offers
 
-        _scene.Open(_world);
+        var preset = _worlds[_world];
+        _style = _options.Style is { } style ? Math.Clamp(style, 0, VisualStyle.All.Length - 1) : Array.IndexOf(VisualStyle.All, preset.Style);
+        _scene.Open(preset.Recipe, VisualStyle.All[_style]);
     }
 
     protected override void UnloadContent() => _scene.Dispose();
@@ -75,7 +84,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         var changed = _scene.TryFinishOpening(_options.Wait);
         if (!opening || _scene.IsBuilding)
             return;
-        _title = _scene.World.Recipe.Name;
+        Entitle();
         if (changed)
         {
             // Over the road's first stop, facing the middle of the world.
@@ -86,6 +95,8 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         if (_started)
             return;
         _started = true;
+        if (_options.Hour is { } hour)
+            _scene.Hour = hour;
         if (_options.Eye is { } eye)
             Place(eye, MathHelper.ToRadians(_options.Yaw), MathHelper.ToRadians(_options.Pitch));
     }
@@ -94,9 +105,12 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     private void Place(Vector3 eye, float yaw, float pitch)
         => _flight.Place(eye + Vector3.Up * MathF.Max(_scene.Ground.HeightAt(eye.X, eye.Z), WorldRecipe.SeaLevel), yaw, pitch);
 
+    private void Entitle() => _title = $"{_scene.World.Recipe.Name}, {_scene.Style.Name.ToLowerInvariant()}";
+
     protected override void Update(GameTime gameTime)
     {
         var dt = MathF.Min((float)gameTime.ElapsedGameTime.TotalSeconds, 0.1f);
+        _time += dt;
         var bounds = Window.ClientBounds;
         _input.CaptureMouse = IsActive;
         IsMouseVisible = !_input.CaptureMouse;
@@ -107,9 +121,11 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         FinishOpening();
         if (_scene.IsOpen)
         {
-            UpdateToggles();
+            UpdateStudy(dt);
             if (!_scene.IsLoading || _options.Wait)
+            {
                 Fly(dt);
+            }
             UpdateStatus();
         }
         base.Update(gameTime);
@@ -123,7 +139,8 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _flight.Fly(s.Delta[_controls.Look], new Vector3(move.X, rise, move.Y), s.Held[_controls.Fast], dt);
     }
 
-    private void UpdateToggles()
+    /// <summary>What is shown, the hour, the world and its style.</summary>
+    private void UpdateStudy(float dt)
     {
         var s = _controls.Store;
         for (int i = 0; i < _toggles.Length; ++i)
@@ -131,21 +148,54 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             if (s.Pressed[_controls.Toggles[i]])
                 _toggles[i] = !_toggles[i];
         }
+        ApplyToggles();
+
+        if (_toggles[StudyToggle.Clock])
+            _scene.Hour += dt * 0.25f;
+        if (s.Held[_controls.Later])
+            _scene.Hour += dt * 1.8f;
+        if (s.Held[_controls.Earlier])
+            _scene.Hour -= dt * 1.8f;
+        _scene.Hour = (_scene.Hour + 24f) % 24f;
+
+        if (!_scene.IsBuilding && (s.Pressed[_controls.World] || s.Pressed[_controls.Style]))
+        {
+            if (s.Pressed[_controls.World])
+            {
+                _world = (_world + 1) % _worlds.Length;
+                _style = Array.IndexOf(VisualStyle.All, _worlds[_world].Style);
+            }
+            else
+                _style = (_style + 1) % VisualStyle.All.Length;
+            _scene.Open(_worlds[_world].Recipe, VisualStyle.All[_style]);
+        }
+    }
+
+    /// <summary>Every frame, since a world is replaced as another is opened.</summary>
+    private void ApplyToggles()
+    {
         _scene.Renderer.ShowLevels = _toggles[StudyToggle.Levels];
         _scene.Landscape.Frozen = _toggles[StudyToggle.Freeze];
+        _scene.ShowShadows = _toggles[StudyToggle.Shadows];
     }
 
     private void UpdateStatus()
     {
-        _status = _scene.Settled ? "Loaded" : "Loading";
+        var twelfths = (int)(_scene.Hour * 12f);
+        var key = (twelfths, _scene.IsBuilding);
+        if (key == _statusFor)
+            return;
+        _statusFor = key;
+        _status = _scene.IsBuilding ? "Changing..." : $"{twelfths / 12:00}:{twelfths % 12 * 5:00}";
     }
 
     protected override void Draw(GameTime gameTime)
     {
+        var dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
         if (_scene.IsOpen)
         {
             var projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(62f), GraphicsDevice.Viewport.AspectRatio, Near, Far);
-            _scene.Prepare(_flight.Eye, _flight.View, projection, _options.Wait);
+            _scene.Prepare(_flight.Eye, _flight.View, projection, _time, dt, _options.Wait);
             GraphicsDevice.SetRenderTarget(null);
         }
         if (!_scene.IsOpen || _scene.IsLoading)

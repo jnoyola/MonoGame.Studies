@@ -3,9 +3,9 @@ using Microsoft.Xna.Framework;
 namespace Study6.Game.Terrain;
 
 /// <summary>
-/// A world ready to be asked about: the stack of layers that makes its ground. Any square of it
-/// can be built at any spacing, from any thread; rendering and ground samples are both built this
-/// way, and nothing but the coarse map stays in memory.
+/// A world ready to be asked about: the stack of layers that makes its ground, and the rules that surface
+/// it. Any square of it can be built at any spacing, from any thread; rendering and ground samples are
+/// both built this way, and nothing but the coarse map stays in memory.
 /// </summary>
 public sealed class TerrainWorld
 {
@@ -13,16 +13,19 @@ public sealed class TerrainWorld
 
     public readonly WorldRecipe Recipe;
     public readonly MacroMap Map;
+    public readonly SurfaceClassifier Surfaces;
     public readonly Vector3 Start;
     /// <summary>Metres between vertices of the finest mesh: the ground that is walked on.</summary>
-    public readonly float Spacing = 1f;
+    public readonly float Spacing;
 
     /// <param name="extra">A game's own layers, over rivers and roads.</param>
-    public TerrainWorld(WorldRecipe recipe, WorldBuilder.Result built, params ITerrainLayer[] extra)
+    public TerrainWorld(WorldRecipe recipe, WorldBuilder.Result built, float spacing, params ITerrainLayer[] extra)
     {
         Recipe = recipe;
         Map = built.Map;
+        Spacing = spacing;
         Start = built.Start;
+        Surfaces = new SurfaceClassifier(recipe.Rules, recipe.Seed);
         _layers =
         [
             new MacroLayer(Map, WorldRecipe.SeaLevel),

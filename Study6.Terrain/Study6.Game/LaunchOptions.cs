@@ -7,15 +7,18 @@ namespace Study6.Game;
 /// <summary>What to start with, from the command line; for captures and profiles.</summary>
 public sealed class LaunchOptions
 {
+    public int World;
+    public int? Style;
+    public float? Hour;
     /// <summary>Start from this place, looking this way (degrees); Y is above the ground.</summary>
     public Vector3? Eye;
     public float Yaw, Pitch;
     /// <summary>Hold each frame until everything it shows is loaded, so a run repeats exactly.</summary>
     public bool Wait;
     public bool HideHud;
-    /// <summary>A square 16-bit RAW heightmap to give the world its land.</summary>
+    /// <summary>A square 16-bit RAW heightmap to give every world its land.</summary>
     public string? Heightmap;
-    /// <summary>Kilometres across the world, instead of its own size: landforms and the simulated map grow with it.</summary>
+    /// <summary>Kilometres across every world, instead of its own size: landforms and the simulated map grow with it.</summary>
     public float? Size;
 
     public static LaunchOptions Parse(string[] args)
@@ -26,6 +29,9 @@ public sealed class LaunchOptions
             float Next() => float.Parse(args[++i], CultureInfo.InvariantCulture);
             switch (args[i])
             {
+                case "--world": options.World = (int)Next(); break;
+                case "--style": options.Style = (int)Next(); break;
+                case "--hour": options.Hour = Next(); break;
                 case "--eye":
                     var p = args[++i].Split(',');
                     options.Eye = new Vector3(float.Parse(p[0], CultureInfo.InvariantCulture),

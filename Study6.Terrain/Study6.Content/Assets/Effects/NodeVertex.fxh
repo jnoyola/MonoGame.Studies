@@ -20,7 +20,7 @@ float3 PlaceNode(NodeInput vin, out float morph)
     return rel;
 }
 
-// A node's map holds 128 texels across it and one more all round (NodeLayout.MapSize).
+// A node's maps hold 128 texels across it and one more all round (NodeLayout.MapSize).
 float2 MapCoordinate(float2 grid)
 {
     return (grid * 128.0 + 1.5) / 131.0;

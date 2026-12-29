@@ -11,9 +11,9 @@ public static class NodeLayout
     /// <summary>Quads along a node's side, at every level.</summary>
     public const int Quads = 64;
     public const int Vertices = Quads + 1;
-    /// <summary>Map texels per quad: lighting keeps detail the mesh drops.</summary>
+    /// <summary>Map texels per quad: lighting and materials keep detail the mesh drops.</summary>
     public const int TexelsPerQuad = 2;
-    /// <summary>A node's map holds its samples and one more all round, so filtering at the edge has its neighbour.</summary>
+    /// <summary>A node's maps hold its samples and one more all round, so filtering at the edge has its neighbour.</summary>
     public const int MapSize = Quads * TexelsPerQuad + 3;
     /// <summary>Grid vertices, then a skirt of the four edges again.</summary>
     public const int MeshVertices = Vertices * Vertices + Vertices * 4;
@@ -31,19 +31,23 @@ public struct NodeVertex
         new VertexElement(0, VertexElementFormat.Vector2, VertexElementUsage.TextureCoordinate, 1));
 }
 
-/// <summary>A texel of a node's map, sent as a vertex (see <see cref="NodeUploader"/>).</summary>
+/// <summary>A texel of a node's three maps, sent as vertices (see <see cref="NodeUploader"/>).</summary>
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 public struct NodeTexel
 {
-    /// <summary>Normal X and Z, openness, and how much of a road is here.</summary>
+    /// <summary>Normal X and Z, and openness.</summary>
     public Color Shape;
+    /// <summary>Weights of the first and last four surfaces.</summary>
+    public Color WeightsA, WeightsB;
 
     public static readonly VertexDeclaration Declaration = new(
-        new VertexElement(0, VertexElementFormat.Color, VertexElementUsage.Color, 0));
+        new VertexElement(0, VertexElementFormat.Color, VertexElementUsage.Color, 0),
+        new VertexElement(4, VertexElementFormat.Color, VertexElementUsage.Color, 1),
+        new VertexElement(8, VertexElementFormat.Color, VertexElementUsage.Color, 2));
 }
 
 /// <summary>
-/// Builds one node's vertices and map on a background thread. Pooled: its arrays are reused.
+/// Builds one node's vertices and maps on a background thread. Pooled: its arrays are reused.
 /// </summary>
 public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
 {
@@ -113,6 +117,7 @@ public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
             Mesh[skirt + 3 * n + k] = Mesh[k * n + n - 1];
         }
 
+        Span<float> weights = stackalloc float[Surface.Count];
         for (int z = 0; z < size; ++z)
         {
             int up = z > 0 ? size : 0, down = z < size - 1 ? size : 0;
@@ -130,9 +135,13 @@ public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
                 var bowl = (height[i + right] + height[i - left] + height[i + down] + height[i - up]) * 0.25f - h;
                 var open = Math.Clamp(1f - bowl / spacing * 1.1f, 0.35f, 1f);
 
-                Texels[i].Shape = new Color(
+                world.Surfaces.Weigh(_block, i, _block.X(x), _block.Z(z), slope, weights);
+                ref var texel = ref Texels[i];
+                texel.Shape = new Color(
                     ToByte(-dx * inverse * 0.5f + 0.5f), ToByte(-dz * inverse * 0.5f + 0.5f),
-                    ToByte(open), ToByte(_block.Road[i]));
+                    ToByte(open), (byte)255);
+                texel.WeightsA = new Color(ToByte(weights[0]), ToByte(weights[1]), ToByte(weights[2]), ToByte(weights[3]));
+                texel.WeightsB = new Color(ToByte(weights[4]), ToByte(weights[5]), ToByte(weights[6]), ToByte(weights[7]));
             }
         }
     }
@@ -144,22 +153,30 @@ public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
 public sealed class NodeSlot : IDisposable
 {
     public readonly DynamicVertexBuffer Mesh;
-    public readonly RenderTarget2D Shape;
+    public readonly RenderTarget2D Shape, WeightsA, WeightsB;
+    public readonly RenderTargetBinding[] Targets;
     public readonly VertexBufferBinding[] Streams = new VertexBufferBinding[2];
 
     public NodeSlot(GraphicsDevice device, VertexBuffer grid)
     {
         Mesh = new DynamicVertexBuffer(device, NodeVertex.Declaration, NodeLayout.MeshVertices, BufferUsage.WriteOnly);
-        Shape = new RenderTarget2D(device, NodeLayout.MapSize, NodeLayout.MapSize,
-            true, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+        Shape = Map(device);
+        WeightsA = Map(device);
+        WeightsB = Map(device);
+        Targets = [new(Shape), new(WeightsA), new(WeightsB)];
         Streams[0] = new VertexBufferBinding(grid);
         Streams[1] = new VertexBufferBinding(Mesh);
     }
+
+    private static RenderTarget2D Map(GraphicsDevice device) => new(device, NodeLayout.MapSize, NodeLayout.MapSize,
+        true, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
 
     public void Dispose()
     {
         Mesh.Dispose();
         Shape.Dispose();
+        WeightsA.Dispose();
+        WeightsB.Dispose();
     }
 }
 

@@ -37,6 +37,8 @@ public sealed class Landscape : IDisposable
 
     /// <summary>The mesh every node is drawn with: its grid, and the skirt that hides hairline gaps.</summary>
     public readonly IndexBuffer Indices;
+    /// <summary>Triangles of the grid alone, first in <see cref="Indices"/>, for shadow maps.</summary>
+    public const int GridTriangles = NodeLayout.Quads * NodeLayout.Quads * 2;
     public readonly int Triangles;
 
     /// <summary>The nodes that make up the ground this frame, whichever way the camera looks.</summary>

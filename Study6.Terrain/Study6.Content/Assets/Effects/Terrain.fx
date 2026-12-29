@@ -1,14 +1,35 @@
-// Terrain.fx: the ground, in plain colours by slope and height.
+// Terrain.fx: the ground. Up to eight surfaces blend by weight and by their relief; each pixel samples
+// only those present. Cliffs are textured from the sides. The faceted technique draws whole triangles in
+// one colour for low-poly worlds, with no textures at all.
 #include "Common.fxh"
 #include "NodeVertex.fxh"
 
-TEXTURE(ShapeMap, Clamp, Anisotropic, Linear)      // normal xz, openness, road
+TEXTURE(ShapeMap, Clamp, Anisotropic, Linear)
+TEXTURE(WeightMapA, Clamp, Linear, Linear)
+TEXTURE(WeightMapB, Clamp, Linear, Linear)
+// One per surface: normal xy, relief, tone (SurfacePatterns.cs).
+TEXTURE(Pattern0, Wrap, Anisotropic, Linear)
+TEXTURE(Pattern1, Wrap, Anisotropic, Linear)
+TEXTURE(Pattern2, Wrap, Anisotropic, Linear)
+TEXTURE(Pattern3, Wrap, Anisotropic, Linear)
+TEXTURE(Pattern4, Wrap, Anisotropic, Linear)
+TEXTURE(Pattern5, Wrap, Anisotropic, Linear)
+TEXTURE(Pattern6, Wrap, Anisotropic, Linear)
+TEXTURE(Pattern7, Wrap, Anisotropic, Linear)
+
+float3 LowColors[8], HighColors[8];
+float4 Tiling[2];           // one over each surface's repeat, metres
+float4 Shine[2];
+float4 Texturing;           // tone contrast, relief of light, sharpness of blends, large-scale variation
+float4 Strata;              // layered rock: amount, one over the layers' height; contour lines: amount, spacing
+float3 StrataColor;
 
 struct TerrainOutput
 {
     float4 Position : SV_Position;
     float3 Rel : TEXCOORD0;
     float4 Grid : TEXCOORD1;        // node uv, morph, world height
+    float2 World : TEXCOORD2;
 };
 
 TerrainOutput VSTerrain(NodeInput vin)
@@ -19,7 +40,107 @@ TerrainOutput VSTerrain(NodeInput vin)
     vout.Position = mul(float4(rel, 1), ViewProjection);
     vout.Rel = rel;
     vout.Grid = float4(vin.Grid.xz, morph, rel.y + Eye.y);
+    vout.World = rel.xz + Eye.xz;
     return vout;
+}
+
+struct Ground
+{
+    float3 Color;
+    float2 Tilt;
+    float Shine;
+};
+
+// Large soft variation, so a plain of one surface isn't one colour.
+float Variation(float2 world)
+{
+    return tex2D(NoiseMapSampler, world / 210.0).g * 0.6 + tex2D(NoiseMapSampler, world / 37.0).b * 0.4;
+}
+
+float3 RockColor(float3 low, float3 high, float tone, float2 world, float height, float2 dx, float2 dy, float hx, float hy)
+{
+    float wander = tex2Dgrad(NoiseMapSampler, world / 300.0, dx / 300.0, dy / 300.0).r * 9.0;
+    float layer = tex2Dgrad(NoiseMapSampler, float2((height + wander) * Strata.y, 0.37), float2(hx * Strata.y, 0), float2(hy * Strata.y, 0)).a;
+    float3 color = lerp(low, high, tone);
+    return lerp(color, lerp(low, StrataColor, smoothstep(0.35, 0.65, layer)) * (0.75 + 0.5 * tone), Strata.x);
+}
+
+// Relief decides who shows at a border: grass keeps to the cracks between stones.
+#define SURFACE(index, weight, tiling, shine) \
+    [branch] if (weight > 0.012) \
+    { \
+        float4 p = tex2Dgrad(Pattern##index##Sampler, world * tiling, dx * tiling, dy * tiling); \
+        float share = weight * (0.12 + pow(abs(p.b), Texturing.z)); \
+        float tone = saturate(0.5 + (p.a - 0.5) * Texturing.x + broad); \
+        color += lerp(LowColors[index], HighColors[index], tone) * share; \
+        tilt += (p.rg * 2.0 - 1.0) * share; \
+        gloss += shine * share; \
+        total += share; \
+    }
+
+Ground Blend(float4 a, float4 b, float3 n, float2 world, float height)
+{
+    float3 color = 0;
+    float2 tilt = 0;
+    float gloss = 0;
+    float total = 1e-4;
+    float2 dx = ddx(world), dy = ddy(world);
+    float hx = ddx(height), hy = ddy(height);
+    float broad = (Variation(world) - 0.5) * Texturing.w;
+
+    SURFACE(0, a.x, Tiling[0].x, Shine[0].x)
+    SURFACE(1, a.y, Tiling[0].y, Shine[0].y)
+    SURFACE(2, a.z, Tiling[0].z, Shine[0].z)
+    SURFACE(3, a.w, Tiling[0].w, Shine[0].w)
+    SURFACE(4, b.x, Tiling[1].x, Shine[1].x)
+    SURFACE(6, b.z, Tiling[1].z, Shine[1].z)
+    SURFACE(7, b.w, Tiling[1].w, Shine[1].w)
+
+    // Rock, seen along whichever axis it faces most (two taps of a triplanar three: its top is other
+    // surfaces' business).
+    [branch] if (b.y > 0.012)
+    {
+        float t = Tiling[1].y;
+        float2 facing = abs(n.xz) + 0.02;
+        facing = facing * facing * facing;
+        facing /= facing.x + facing.y;
+        float4 p = tex2Dgrad(Pattern5Sampler, float2(world.y, -height) * t, float2(dx.y, -hx) * t, float2(dy.y, -hy) * t) * facing.x
+            + tex2Dgrad(Pattern5Sampler, float2(world.x, -height) * t, float2(dx.x, -hx) * t, float2(dy.x, -hy) * t) * facing.y;
+        float share = b.y * (0.12 + pow(abs(p.b), Texturing.z));
+        float tone = saturate(0.5 + (p.a - 0.5) * Texturing.x + broad);
+        color += RockColor(LowColors[5], HighColors[5], tone, world, height, dx, dy, hx, hy) * share;
+        tilt += (p.rg * 2.0 - 1.0) * share;
+        gloss += Shine[1].y * share;
+        total += share;
+    }
+    Ground ground;
+    ground.Color = color / total;
+    ground.Tilt = tilt / total;
+    ground.Shine = gloss / total;
+    return ground;
+}
+
+float3 Light(float3 albedo, float3 n, float open, float shine, float3 rel)
+{
+    float shadow = min(CascadeShadow(rel, n), HorizonShadow(rel)) * CloudShadow(rel);
+    float light = SunLight(n, shadow);
+    float3 view = normalize(-rel);
+    float3 color = albedo * (SunColor * light + Ambient(n, light) * open);
+    float glint = pow(saturate(dot(n, normalize(view + SunDirection))), 38.0) * shine;
+    float edge = pow(1.0 - saturate(dot(n, view)), 4.0);
+    return color + SunColor * light * glint + SkyAmbient * edge * (shine * 0.35 + Bands.w * light);
+}
+
+float3 Marks(float3 color, float3 rel, float height)
+{
+    // Contour lines, a pixel or so wide at any distance; every fifth is heavier.
+    float level = height / Strata.w;
+    float width = max(fwidth(level), 1e-5);
+    float apart = abs(frac(level - 0.5) - 0.5);
+    float heavy = abs(frac(level * 0.2 - 0.5) - 0.5) * 5.0;
+    float ink = max((1.0 - saturate(apart / width - 0.35)) * 0.55, 1.0 - saturate(heavy / width - 0.9)) * saturate(1.6 - width * 3.0);
+    color *= 1.0 - Strata.z * ink * 0.75;
+    return color;
 }
 
 float3 UnpackNormal(float2 xz)
@@ -30,19 +151,69 @@ float3 UnpackNormal(float2 xz)
     return n;
 }
 
-float4 PSPlain(TerrainOutput pin) : SV_Target0
+float4 ShadeTerrain(TerrainOutput pin, float4 shape)
 {
-    // A vertex on its way to the coarser level takes coarser light with it.
-    float4 shape = tex2Dbias(ShapeMapSampler, float4(MapCoordinate(pin.Grid.xy), 0, pin.Grid.z));
+    float2 uv = MapCoordinate(pin.Grid.xy);
+    float4 a = tex2D(WeightMapASampler, uv);
+    float4 b = tex2D(WeightMapBSampler, uv);
     float3 n = UnpackNormal(shape.xy);
 
-    float3 albedo = float3(0.13, 0.21, 0.06);
-    albedo = lerp(albedo, float3(0.80, 0.86, 0.94), smoothstep(290.0, 380.0, pin.Grid.w));     // snow
-    albedo = lerp(albedo, float3(0.22, 0.20, 0.175), smoothstep(0.84, 0.74, n.y));             // rock, too steep for either
-    albedo = lerp(albedo, float3(0.30, 0.22, 0.13), shape.a);                                  // road
-    float3 color = albedo * (SunColor * saturate(dot(n, SunDirection)) + Ambient * shape.b);
-    return ToScreen(color, pin.Rel);
+    Ground ground = Blend(a, b, n, pin.World, pin.Grid.w);
+
+    float near = saturate(1.35 - length(pin.Rel) * 0.004);
+    float2 lean = ground.Tilt * Texturing.y * near;
+    n = normalize(float3(n.x + lean.x, n.y, n.z + lean.y));
+
+    float3 albedo = ground.Color;
+    float3 color = Light(albedo, n, shape.b, ground.Shine, pin.Rel);
+    color = Marks(color, pin.Rel, pin.Grid.w);
+    return ToScene(color, pin.Rel);
 }
+
+float4 SampleShape(TerrainOutput pin)
+{
+    // A vertex on its way to the coarser level takes coarser light with it.
+    return tex2Dbias(ShapeMapSampler, float4(MapCoordinate(pin.Grid.xy), 0, pin.Grid.z));
+}
+
+float4 PSTerrain(TerrainOutput pin) : SV_Target0
+{
+    return ShadeTerrain(pin, SampleShape(pin));
+}
+
+// Whole triangles: the normal of the plane itself, and the maps read at its middle.
+float4 PSFacets(TerrainOutput pin) : SV_Target0
+{
+    float2 cell = pin.Grid.xy * 64.0;
+    float2 corner = floor(cell);
+    float2 within = cell - corner;
+    float2 middle = corner + (within.x >= within.y ? float2(0.667, 0.333) : float2(0.333, 0.667));
+    float2 uv = MapCoordinate(middle / 64.0);
+    float2 dx = ddx(pin.Grid.xy), dy = ddy(pin.Grid.xy);
+    float4 shape = tex2Dgrad(ShapeMapSampler, uv, dx, dy);
+    float4 a = tex2Dgrad(WeightMapASampler, uv, dx, dy);
+    float4 b = tex2Dgrad(WeightMapBSampler, uv, dx, dy);
+    float3 n = normalize(cross(ddx(pin.Rel), ddy(pin.Rel)));
+    n *= sign(n.y);
+
+    // The strongest surfaces win, so borders follow the triangles.
+    a = pow(a, 3.0);
+    b = pow(b, 3.0);
+    float2 world = pin.World + (middle - cell) * NodeFrame.z / 64.0;
+    float tone = saturate(0.5 + (frac(sin(dot(floor(world * 2.0), float2(12.9898, 78.233))) * 43758.5) - 0.5) * 0.35
+        + (tex2Dlod(NoiseMapSampler, float4(world / 210.0, 0, 0)).g - 0.5) * Texturing.w);
+    float3 color = 0;
+    float total = 1e-4;
+#define FACET(index, weight) color += lerp(LowColors[index], HighColors[index], tone) * weight; total += weight;
+    FACET(0, a.x) FACET(1, a.y) FACET(2, a.z) FACET(3, a.w) FACET(4, b.x) FACET(6, b.z) FACET(7, b.w)
+    color += lerp(lerp(LowColors[5], HighColors[5], tone), StrataColor,
+        Strata.x * step(0.5, tex2Dlod(NoiseMapSampler, float4(pin.Grid.w * Strata.y, 0.37, 0, 0)).a)) * b.y;
+    total += b.y;
+    float3 albedo = color / total;
+    float3 lit = Light(albedo, n, lerp(1.0, shape.b, 0.6), 0, pin.Rel);
+    return ToScene(Marks(lit, pin.Rel, pin.Grid.w), pin.Rel);
+}
+
 
 // Levels of detail in colour, with the mesh drawn over them.
 float4 PSLevels(TerrainOutput pin) : SV_Target0
@@ -57,8 +228,17 @@ float4 PSLevels(TerrainOutput pin) : SV_Target0
     color *= lerp(0.7, 1.0, saturate(min(edge.x, edge.y)));
     color = lerp(color, 1.0, pin.Grid.z * 0.35);
     color *= saturate(min(border.x, border.y) * 0.5);
-    return float4(color, 1);
+    return float4(color * color, 1);
 }
 
-TECHNIQUE(Plain, VSTerrain, PSPlain)
+ShadowOutput VSShadow(NodeInput vin)
+{
+    float morph;
+    float3 rel = PlaceNode(vin, morph);
+    return ToShadow(rel);
+}
+
+TECHNIQUE(Textured, VSTerrain, PSTerrain)
+TECHNIQUE(Faceted, VSTerrain, PSFacets)
 TECHNIQUE(Levels, VSTerrain, PSLevels)
+TECHNIQUE(Shadow, VSShadow, PSShadow)

@@ -10,6 +10,7 @@ public sealed class PlayerControls
     public readonly InputStore Store = new();
 
     public readonly int Move, Look, Up, Down, Fast, Quit;
+    public readonly int World, Style, Later, Earlier;
     public readonly int[] Toggles = new int[StudyToggle.Count];
 
     public PlayerControls()
@@ -32,6 +33,10 @@ public sealed class PlayerControls
         Up = Button("Up", Keys.Space);
         Down = Button("Down", Keys.LeftControl);
         Fast = Button("Faster", Keys.LeftShift);
+        World = Button("World", Keys.F1);
+        Style = Button("Style", Keys.F2);
+        Later = Button("Later", Keys.OemCloseBrackets);
+        Earlier = Button("Earlier", Keys.OemOpenBrackets);
         Quit = Button("Quit", Keys.Escape);
 
         for (int i = 0; i < Toggles.Length; ++i)
@@ -44,8 +49,10 @@ public static class StudyToggle
 {
     public const int Levels = 0;
     public const int Freeze = 1;
-    public const int Count = 2;
+    public const int Shadows = 2;
+    public const int Clock = 3;
+    public const int Count = 4;
 
-    public static readonly string[] Names = ["Show levels of detail", "Freeze levels of detail"];
-    public static readonly bool[] Defaults = [false, false];
+    public static readonly string[] Names = ["Show levels of detail", "Freeze levels of detail", "Sun shadows", "Time passes"];
+    public static readonly bool[] Defaults = [false, false, true, false];
 }

@@ -1,6 +1,15 @@
+using Microsoft.Xna.Framework;
+
 namespace Study6.Game.Terrain;
 
-/// <summary>A world as data: the shape of its land. Nothing here knows how it is drawn.</summary>
+/// <summary>A surface's colours in a world: the pattern's darker and lighter parts, as sRGB.</summary>
+public readonly record struct SurfaceColors(Color Low, Color High);
+
+/// <summary>
+/// A world as data: the shape of its land, its surfaces, its colours and air. Nothing
+/// here knows how it is drawn; that is the <see cref="Rendering.VisualStyle"/>, and any world works in any
+/// style.
+/// </summary>
 public sealed record WorldRecipe
 {
     public string Name = "World";
@@ -38,4 +47,20 @@ public sealed record WorldRecipe
     public bool Road = true;
     /// <summary>An imported 16-bit RAW heightmap to use instead of the simulated land.</summary>
     public string? Heightmap;
+
+    // Surfaces.
+    public SurfaceRule[] Rules = [];
+    public SurfaceColors[] Palette = [];
+    /// <summary>Bands of another colour through the rock: how strong, and how thick the layers are.</summary>
+    public float StrataAmount, StrataHeight = 60f;
+    public Color StrataColor = Color.White;
+
+    // Air.
+    public Color SkyTop = new(58, 112, 190), SkyHorizon = new(178, 205, 226);
+    public Color Sun = new(255, 240, 214);
+    /// <summary>Distance at which haze takes over, metres.</summary>
+    public float Visibility = 5200f;
+    /// <summary>Hour of the day the world opens at.</summary>
+    public float Hour = 10f;
+    public float CloudCover = 0.45f;
 }

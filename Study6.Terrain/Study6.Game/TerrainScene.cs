@@ -8,7 +8,7 @@ using Study6.Game.Threading;
 namespace Study6.Game;
 
 /// <summary>
-/// The terrain as a game uses it: open a world, move the camera, ask how high the ground is, and draw.
+/// The terrain as a game uses it: open a world in a style, move the camera, ask what is where, and draw.
 /// Holds the systems and calls them in order; the work stays in them.
 /// </summary>
 public sealed class TerrainScene : IDisposable
@@ -18,15 +18,21 @@ public sealed class TerrainScene : IDisposable
     private readonly Effect _mapWrite;
     private readonly SceneEffect _sky;
     private readonly VertexBuffer _screen;
+    private readonly SceneTargets _targets;
+    private readonly LensRenderer _lens;
+    private readonly Dictionary<WorldRecipe, WorldBuilder.Result> _built = [];
     private Task<WorldBuilder.Result>? _building;
     private WorldRecipe? _nextRecipe;
+    private VisualStyle _nextStyle = VisualStyle.Natural;
     private ITerrainLayer[] _layers = [], _nextLayers = [];
 
     public readonly LandscapeRenderer Renderer;
+    public readonly SunShadows Shadows;
     public readonly SceneFrame Frame = new();
 
     // The open world.
     public TerrainWorld World { get; private set; } = null!;
+    public VisualStyle Style { get; private set; } = VisualStyle.Natural;
     public Landscape Landscape { get; private set; } = null!;
     public GroundSampler Ground { get; private set; } = null!;
 
@@ -36,6 +42,10 @@ public sealed class TerrainScene : IDisposable
     public bool IsLoading { get; private set; }
     /// <summary>Everything the camera needs is loaded.</summary>
     public bool Settled => Landscape.Settled;
+    public float Hour = 10f;
+
+    // For comparing.
+    public bool ShowShadows = true;
 
     public TerrainScene(GraphicsDevice device, ContentManager content)
     {
@@ -43,17 +53,22 @@ public sealed class TerrainScene : IDisposable
         _mapWrite = content.Load<Effect>("Effects/MapWrite");
         _sky = new SceneEffect(content.Load<Effect>("Effects/Sky"));
         Renderer = new LandscapeRenderer(device, content);
+        Frame.NoiseMap = SurfacePatterns.NoiseMap(device);
         _screen = new VertexBuffer(device, VertexPosition.VertexDeclaration, 3, BufferUsage.WriteOnly);
         _screen.SetData(new VertexPosition[] { new(new Vector3(-1f, -1f, 0f)), new(new Vector3(-1f, 3f, 0f)), new(new Vector3(3f, -1f, 0f)) });
+        _targets = new SceneTargets(device);
+        _lens = new LensRenderer(device, content, _screen);
+        Shadows = new SunShadows(device);
     }
 
-    /// <summary>Starts opening a world: simulated in the background. See <see cref="TryFinishOpening"/>.</summary>
+    /// <summary>Starts opening a world in a style: simulated in the background the first time. See <see cref="TryFinishOpening"/>.</summary>
     /// <param name="layers">The game's own changes to the land, over rivers and roads.</param>
-    public void Open(WorldRecipe recipe, params ITerrainLayer[] layers)
+    public void Open(WorldRecipe recipe, VisualStyle style, params ITerrainLayer[] layers)
     {
         _nextLayers = layers;
+        _nextStyle = style;
         _nextRecipe = recipe;
-        _building = Task.Run(() => WorldBuilder.Build(recipe));
+        _building = _built.TryGetValue(recipe, out var result) ? Task.FromResult(result) : Task.Run(() => WorldBuilder.Build(recipe));
     }
 
     /// <summary>Swaps the new world in once it is ready; true on that frame.</summary>
@@ -64,32 +79,54 @@ public sealed class TerrainScene : IDisposable
         var result = _building.GetAwaiter().GetResult();
         _building = null;
         var recipe = _nextRecipe!;
-        _layers = _nextLayers;
-        Landscape?.Dispose();
-        World = new TerrainWorld(recipe, result, _layers);
-        Landscape = new Landscape(_device, World, _jobs, _mapWrite);
-        Ground = new GroundSampler(World);
-        Landscape.Hurry = IsLoading = true;
-        return true;
+        Style = _nextStyle;
+        _built[recipe] = result;
+        var changed = World is null || World.Recipe != recipe;
+        if (changed || World!.Spacing != Style.MeshSpacing || !_nextLayers.SequenceEqual(_layers))
+        {
+            _layers = _nextLayers;
+            Landscape?.Dispose();
+            World = new TerrainWorld(recipe, result, Style.MeshSpacing, _layers);
+            Landscape = new Landscape(_device, World, _jobs, _mapWrite);
+            Ground = new GroundSampler(World);
+            Landscape.Hurry = IsLoading = true;
+        }
+        if (changed)
+            Hour = recipe.Hour;
+        Renderer.Dress(recipe, Style);
+        return changed;
     }
 
     /// <summary>
-    /// Loads what the camera needs: everything that isn't the screen, which comes next, in <see cref="Draw"/>.
-    /// <paramref name="wait"/> holds the frame until all of it is loaded.
+    /// Loads what the camera needs and draws shadows: everything that isn't the screen, which comes next, in
+    /// <see cref="Draw"/>. <paramref name="wait"/> holds the frame until all of it is loaded.
     /// </summary>
-    public void Prepare(Vector3 eye, Matrix view, Matrix projection, bool wait)
+    public void Prepare(Vector3 eye, Matrix view, Matrix projection, float time, float dt, bool wait)
     {
-        Frame.SetCamera(eye, view, projection);
+        Frame.SetCamera(eye, view, projection, _device.Viewport);
+        Frame.Time = time;
+        Frame.Style = Style;
+        Frame.Air = Atmosphere.At(Hour, World.Recipe, Style);
+        Frame.Visibility = World.Recipe.Visibility;
+        Frame.Clouds = World.Recipe.CloudCover;
 
         Landscape.Update(eye, wait);
         if (IsLoading && Landscape.Settled)
             Landscape.Hurry = IsLoading = false;
+
+        Shadows.Update(Frame, World.Map, wait);
+        Shadows.Begin();
+        for (int cascade = 0; cascade < SunShadows.Cascades && ShowShadows; ++cascade)
+        {
+            Shadows.SetCascade(cascade);
+            Renderer.DrawShadow(Landscape, Frame, Shadows, cascade);
+        }
     }
 
     /// <summary>Draws the world to the screen.</summary>
     public void Draw()
     {
-        _device.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Color.Black, 1f, 0);
+        _targets.Begin();
         _device.BlendState = BlendState.Opaque;
         _device.DepthStencilState = DepthStencilState.Default;
         _device.RasterizerState = RasterizerState.CullCounterClockwise;
@@ -103,12 +140,17 @@ public sealed class TerrainScene : IDisposable
         _device.SetVertexBuffer(_screen);
         _sky.Effect.CurrentTechnique.Passes[0].Apply();
         _device.DrawPrimitives(PrimitiveType.TriangleList, 0, 1);
+        _lens.Draw(_targets, _targets.Scene, Frame);
     }
 
     public void Dispose()
     {
         Landscape?.Dispose();
         _jobs.Dispose();
+        Renderer.Dispose();
+        Shadows.Dispose();
+        _targets.Dispose();
         _screen.Dispose();
+        Frame.NoiseMap?.Dispose();
     }
 }

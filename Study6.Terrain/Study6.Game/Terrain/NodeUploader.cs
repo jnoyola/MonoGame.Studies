@@ -4,8 +4,8 @@ using Microsoft.Xna.Framework.Graphics;
 namespace Study6.Game.Terrain;
 
 /// <summary>
-/// Puts a built node on the GPU. Its map goes up as vertices, one per texel, drawn into a render
-/// target: MonoGame's Texture2D.SetData waits for the GPU to finish everything on desktop OpenGL,
+/// Puts a built node on the GPU. Its maps go up as vertices, one per texel, drawn into three render
+/// targets at once: MonoGame's Texture2D.SetData waits for the GPU to finish everything on desktop OpenGL,
 /// a hitch each time a node streams in, and drawing doesn't (Study 2's DESIGN_performance.md, "Per-frame
 /// data written by drawing"). Mipmaps come with it.
 /// </summary>
@@ -57,12 +57,12 @@ public sealed class NodeUploader : IDisposable
         _streams = [new VertexBufferBinding(_corners), new VertexBufferBinding(_texels)];
     }
 
-    /// <summary>Leaves the slot's target bound; the caller restores its own.</summary>
+    /// <summary>Leaves the slot's targets bound; the caller restores its own.</summary>
     public void Upload(NodeBuild build, NodeSlot slot)
     {
         slot.Mesh.SetData(build.Mesh, 0, build.Mesh.Length, SetDataOptions.Discard);
         _texels.SetData(build.Texels, 0, build.Texels.Length, SetDataOptions.Discard);
-        _device.SetRenderTarget(slot.Shape);
+        _device.SetRenderTargets(slot.Targets);
         _device.BlendState = BlendState.Opaque;
         _device.DepthStencilState = DepthStencilState.None;
         _device.RasterizerState = RasterizerState.CullNone;
