@@ -318,7 +318,7 @@ public static class WorldBuilder
 
     /// <summary>
     /// Joins a few level places with the way that climbs least (A* with cost rising with the square of the
-    /// grade), then grades it. The camera starts over its first stop.
+    /// grade), then grades it. The player starts at its first stop.
     /// </summary>
     private static TerrainSpline[] RouteRoad(WorldRecipe r, MacroMap map, TerrainSpline[] rivers, out Vector3 start)
     {

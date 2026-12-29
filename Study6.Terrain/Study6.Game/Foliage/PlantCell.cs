@@ -16,12 +16,16 @@ public sealed class PlantCell(int x, int z, float size)
     public readonly int X = x, Z = z;
     public readonly float Size = size;
     public Vector3 Origin => new(X * Size, 0f, Z * Size);
+    /// <summary>Instances sorted by species, then block; <see cref="Starts"/> says where each begins.</summary>
+    public PlantInstance[] Instances = [];
     public int Count;
-    /// <summary>Its instances are sorted by species, then block: where each begins.</summary>
     public readonly int[] Starts = new int[(int)Species.Count * BlockCount + 1];
     public float MinHeight, MaxHeight;
     public VertexBuffer? Buffer;
-    public bool Built, Building;
+    public int Version, BuiltVersion = -1;
+    public bool Building;
+
+    public bool Built => BuiltVersion >= 0;
 }
 
 /// <summary>What placing plants needs to know, shared by its jobs.</summary>
@@ -46,6 +50,7 @@ public sealed class PlantCellBuild(PlantingPlan plan, bool grass) : IBackgroundJ
     private volatile bool _done;
 
     public PlantCell? Cell;
+    public int Version;
     public PlantInstance[] Instances = [];
     public int Count;
     public readonly int[] Starts = new int[(int)Species.Count * PlantCell.BlockCount + 1];
@@ -55,6 +60,7 @@ public sealed class PlantCellBuild(PlantingPlan plan, bool grass) : IBackgroundJ
     public void Begin(PlantCell cell)
     {
         Cell = cell;
+        Version = cell.Version;
         _done = false;
     }
 
@@ -148,7 +154,7 @@ public sealed class PlantCellBuild(PlantingPlan plan, bool grass) : IBackgroundJ
                     var spot = Stand(x, z);
                     var i = spot.Sample;
                     if (spot.Height < rule.HeightFrom || spot.Height > rule.HeightTo - grove * 25f || spot.Slope > steepest
-                        || _block.Growth[i] < 0.6f || _block.Water[i] > spot.Height - 0.15f)
+                        || _block.Growth[i] < 0.6f || _block.Water[i] > spot.Height - 0.15f || _block.Hole[i])
                         continue;
                     plan.World.Surfaces.Weigh(_block, i, x, z, spot.Slope, weights);
                     var suits = 0f;
@@ -222,7 +228,7 @@ public sealed class PlantCellBuild(PlantingPlan plan, bool grass) : IBackgroundJ
                     continue;
                 var spot = Stand(x, z);
                 var i = spot.Sample;
-                if (spot.Slope > 1f || _block.Growth[i] < 0.35f || _block.Water[i] > spot.Height - 0.1f)
+                if (spot.Slope > 1f || _block.Growth[i] < 0.35f || _block.Water[i] > spot.Height - 0.1f || _block.Hole[i])
                     continue;
                 plan.World.Surfaces.Weigh(_block, i, x, z, spot.Slope, weights);
                 float suits = 0f;

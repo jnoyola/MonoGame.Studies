@@ -6,7 +6,7 @@ namespace Study6.Game.Terrain;
 
 /// <summary>
 /// The drawn ground: a quadtree of equal grids, small ones near the camera and each level out twice the
-/// size, so detail on screen stays even from close by to the horizon. Vertices settle onto the
+/// size, so detail on screen stays even from the character's feet to the horizon. Vertices settle onto the
 /// next coarser surface before their node is replaced (Strugar, "Continuous Distance-Dependent Level of
 /// Detail for Rendering Heightmaps", 2010), so levels change with no pop and no cracks. Nodes are built
 /// in the background; until all four children of a node are ready, the node itself stands in for them.
@@ -158,8 +158,11 @@ public sealed class Landscape : IDisposable
             return;
         _wanted.Sort(_urgency ??= (a, b) =>
         {
-            // Coarse first, so there is always something to stand in, then near before far.
-            var order = b.Level.CompareTo(a.Level);
+            // A missing node leaves the ground coarse; a stale one is an edit someone is watching: both by
+            // level first, so there is always something to stand in, but edits near the camera at once.
+            var order = (b.Ready ? 1 : 0).CompareTo(a.Ready ? 1 : 0);
+            if (order == 0)
+                order = a.Ready ? a.Level.CompareTo(b.Level) : b.Level.CompareTo(a.Level);
             return order != 0 ? order : a.DistanceTo(_eye).CompareTo(b.DistanceTo(_eye));
         });
         for (int i = 0; i < _wanted.Count && _building.Count < MaxInFlight; ++i)
@@ -176,7 +179,7 @@ public sealed class Landscape : IDisposable
     private void Want(TerrainNode node)
     {
         node.LastUsed = _frame;
-        if (!node.Ready && !node.Building)
+        if (node.Stale && !node.Building)
             _wanted.Add(node);
     }
 
@@ -221,14 +224,19 @@ public sealed class Landscape : IDisposable
                 continue;
             }
             var node = build.Node!;
-            node.Slot = TakeSlot();
-            _resident.Add(node);
+            if (node.Slot is null)
+            {
+                node.Slot = TakeSlot();
+                _resident.Add(node);
+            }
             _uploader.Upload(build, node.Slot);
             node.Building = false;
+            node.BuiltVersion = build.Version;
             node.MinHeight = build.MinHeight;
             node.MaxHeight = build.MaxHeight;
             node.WaterLevel = build.WaterLevel;
             node.HasWater = build.HasWater;
+            node.HasHoles = build.HasHoles;
             ++uploads;
             build.Node = null;
             _freeBuilds.Push(build);
@@ -261,6 +269,23 @@ public sealed class Landscape : IDisposable
             }
         }
         return new NodeSlot(_device, _grid);
+    }
+
+    /// <summary>Marks everything over a changed area to be built again; what is shown stays until then.</summary>
+    public void Invalidate(Rectangle area) => Invalidate(_root, area);
+
+    private static void Invalidate(TerrainNode node, Rectangle area)
+    {
+        // A node also reads a texel past its edge.
+        var margin = node.Size / NodeLayout.Quads;
+        if (area.Right < node.X - margin || area.Left > node.X + node.Size + margin
+            || area.Bottom < node.Z - margin || area.Top > node.Z + node.Size + margin)
+            return;
+        ++node.Version;
+        if (node.Children is null)
+            return;
+        foreach (var child in node.Children)
+            Invalidate(child, area);
     }
 
     /// <summary>Where a level's vertices start settling, and one over the distance they take.</summary>

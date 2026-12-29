@@ -27,4 +27,15 @@ public struct PlantInstance
 
     public static Color PackTurn(float yaw, float tiltX, float tiltZ) => new(
         MathF.Cos(yaw) * 0.5f + 0.5f, MathF.Sin(yaw) * 0.5f + 0.5f, tiltX * 0.5f + 0.5f, tiltZ * 0.5f + 0.5f);
+
+    public readonly Vector3 Place(Vector3 local)
+    {
+        float cos = Turn.R / 127.5f - 1f, sin = Turn.G / 127.5f - 1f;
+        var p = local * Scale;
+        (p.X, p.Z) = (p.X * cos + p.Z * sin, p.Z * cos - p.X * sin);
+        float tx = Turn.B / 127.5f - 1f, tz = Turn.A / 127.5f - 1f;
+        var up = new Vector3(tx, MathF.Sqrt(MathF.Max(0f, 1f - tx * tx - tz * tz)), tz);
+        var right = Vector3.Normalize(new Vector3(up.Y, -up.X, 0f));
+        return Position + right * p.X + up * p.Y + Vector3.Cross(right, up) * p.Z;
+    }
 }

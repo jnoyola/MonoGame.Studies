@@ -1,7 +1,7 @@
 namespace Study6.Game.Terrain;
 
 /// <summary>
-/// The eight surfaces a world is made of. Rules and foliage refer to the slot; what it looks
+/// The eight surfaces a world is made of. Rules, foliage and footsteps refer to the slot; what it looks
 /// like (heather or savanna for <see cref="Grass"/>) is up to each world's palette and the visual style.
 /// </summary>
 public static class Surface
@@ -16,6 +16,25 @@ public static class Surface
     public const int Snow = 6;
     public const int Path = 7;
     public const int Count = 8;
+
+    public static readonly string[] Names = ["Grass", "Meadow", "Dirt", "Sand", "Gravel", "Rock", "Snow", "Path"];
+}
+
+/// <summary>How a surface behaves underfoot, whatever it looks like.</summary>
+public readonly record struct SurfaceTraits(float Speed, float Friction, float Softness, float Dust)
+{
+    /// <summary>By <see cref="Surface"/>: speed and grip multipliers, how deep feet sink (0..1), and dust raised.</summary>
+    public static readonly SurfaceTraits[] All =
+    [
+        new(1f, 1f, 0f, 0f),
+        new(1f, 1f, 0f, 0f),
+        new(1f, 0.95f, 0.35f, 0.5f),
+        new(0.86f, 0.75f, 0.85f, 0.8f),
+        new(0.95f, 0.7f, 0.15f, 0.5f),
+        new(1f, 1f, 0f, 0.1f),
+        new(0.8f, 0.4f, 1f, 0.7f),
+        new(1.08f, 1.1f, 0f, 0.3f),
+    ];
 }
 
 /// <summary>
@@ -39,7 +58,7 @@ public sealed record SurfaceRule(int Surface)
     public float Strength = 1f;
 }
 
-/// <summary>Turns a block of terrain into surface weights by a world's rules, then roads and rivers.</summary>
+/// <summary>Turns a block of terrain into surface weights by a world's rules, then roads, rivers and paint.</summary>
 public sealed class SurfaceClassifier(SurfaceRule[] rules, int seed)
 {
     /// <summary>
@@ -73,6 +92,8 @@ public sealed class SurfaceClassifier(SurfaceRule[] rules, int seed)
             Cover(weights, Surface.Gravel, block.RiverBed[i]);
         if (block.Road[i] > 0f)
             Cover(weights, Surface.Path, Math.Clamp(block.Road[i] * 1.4f + fine * 0.25f * block.Road[i], 0f, 1f));
+        if (block.PaintStrength[i] > 0f)
+            Cover(weights, block.PaintSurface[i], block.PaintStrength[i]);
     }
 
     private static void Cover(Span<float> weights, int surface, float coverage)

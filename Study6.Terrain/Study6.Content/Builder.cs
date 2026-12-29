@@ -1,4 +1,6 @@
 using MonoGame.Framework.Content.Pipeline.Builder;
+using Study6.Content.Processors;
+using Study6.ContentFramework.Models;
 
 namespace Study6.Content;
 
@@ -37,9 +39,31 @@ public class Builder : ContentBuilder
         content.Include("Effects/Sky.fx");
         content.Include("Effects/Lens.fx");
         content.Include("Effects/Foliage.fx");
-        content.Include("Effects/Puffs.fx");
+        content.Include("Effects/Character.fx");
+        content.Include("Effects/Tracks.fx");
 
         content.Include("Fonts/Tahoma_14.spritefont");
+
+        content.Include(
+            "Models/man.glb",
+            contentProcessor: new GlbModelProcessor { ReverseIndexWinding = true, SrgbColorCorrection = true }
+        );
+
+        content.Include(
+            "Models/man_anims.glb",
+            contentProcessor: new GlbAnimationSetProcessor
+            {
+                Animations =
+                [
+                    new() { Name = "idle", WrapMode = WrapMode.Loop },
+                    new() { Name = "run_forward", WrapMode = WrapMode.Loop },
+                ],
+                AnimationLayerDefinitions =
+                [
+                    new(AnimationLayer.Base),
+                ],
+            }
+        );
         return content;
     }
 }

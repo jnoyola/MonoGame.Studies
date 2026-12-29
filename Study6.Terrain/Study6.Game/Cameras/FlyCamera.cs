@@ -2,7 +2,7 @@ using Microsoft.Xna.Framework;
 
 namespace Study6.Game.Cameras;
 
-/// <summary>A free camera over the world.</summary>
+/// <summary>A free camera over the world, flown by the player to sculpt.</summary>
 public sealed class FlyCamera(TerrainScene scene)
 {
     private const float Speed = 22f, FastSpeed = 160f;

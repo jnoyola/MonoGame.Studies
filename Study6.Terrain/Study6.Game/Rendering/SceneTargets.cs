@@ -10,7 +10,7 @@ namespace Study6.Game.Rendering;
 /// </summary>
 public sealed class SceneTargets(GraphicsDevice device) : IDisposable
 {
-    /// <summary>What shares the scene's targets but isn't solid (spray): it leaves the distances alone.</summary>
+    /// <summary>What shares the scene's targets but isn't solid (dust, spray): it leaves the distances alone.</summary>
     public static readonly BlendState Airy = new()
     {
         ColorSourceBlend = Blend.One,

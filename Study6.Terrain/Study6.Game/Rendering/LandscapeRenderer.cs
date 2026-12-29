@@ -5,16 +5,26 @@ using Study6.Game.Terrain;
 
 namespace Study6.Game.Rendering;
 
+/// <summary>The sculpting ring drawn on the ground.</summary>
+public struct BrushRing
+{
+    public Vector3 Center;
+    public float Radius;
+    public bool Visible;
+}
+
 /// <summary>Draws the landscape's nodes: the ground, its shadow and its water, in a world's colours and a style's look.</summary>
 public sealed class LandscapeRenderer : IDisposable
 {
+    public const int RippleCount = 4;
+
     private readonly GraphicsDevice _device;
     private readonly SceneEffect _ground, _water;
-    private readonly EffectTechnique _textured, _faceted, _levels, _shadow;
+    private readonly EffectTechnique _textured, _texturedHoles, _faceted, _facetedHoles, _levels, _shadow;
     private readonly EffectParameter? _nodeFrame, _morph, _skirt, _shape, _weightsA, _weightsB, _waterPaint;
     private readonly EffectParameter? _waves, _seaShape, _breaking, _seaSets, _seaLook, _submerged, _waterStyle, _wetReach;
     private readonly EffectParameter? _waterNodeFrame, _waterMorph;
-    private readonly EffectParameter? _behind, _facing, _toScreen;
+    private readonly EffectParameter? _brush, _trackMap, _trackFrame, _ripples, _behind, _facing, _toScreen;
     private readonly VertexBuffer _seaVertices;
     private readonly VertexBufferBinding[] _seaStreams = new VertexBufferBinding[2];
     public readonly Texture2D WaterMap;
@@ -26,6 +36,11 @@ public sealed class LandscapeRenderer : IDisposable
     public bool ShowLevels;
     /// <summary>The furthest waves move the water from where it rests, metres; and the height they wash up a shore.</summary>
     public float WaveReach, Wash;
+    public BrushRing Ring;
+    /// <summary>Rings on the water: world position, age in seconds, strength.</summary>
+    public readonly Vector4[] Ripples = new Vector4[RippleCount];
+    private readonly Vector4[] _relativeRipples = new Vector4[RippleCount];
+
     private readonly Vector4[] _columns = new Vector4[3];
 
     public int DrawnNodes => _visible.Count;
@@ -36,7 +51,9 @@ public sealed class LandscapeRenderer : IDisposable
         _ground = new SceneEffect(content.Load<Effect>("Effects/Terrain"));
         _water = new SceneEffect(content.Load<Effect>("Effects/Water"));
         _textured = _ground.Technique("Textured");
+        _texturedHoles = _ground.Technique("TexturedHoles");
         _faceted = _ground.Technique("Faceted");
+        _facetedHoles = _ground.Technique("FacetedHoles");
         _levels = _ground.Technique("Levels");
         _shadow = _ground.Technique("Shadow");
         _nodeFrame = _ground["NodeFrame"];
@@ -46,8 +63,12 @@ public sealed class LandscapeRenderer : IDisposable
         _weightsA = _ground["WeightMapA"];
         _weightsB = _ground["WeightMapB"];
         _waterPaint = _ground["WaterPaint"];
+        _brush = _ground["Brush"];
+        _trackMap = _ground["TrackMap"];
+        _trackFrame = _ground["TrackFrame"];
         _waterNodeFrame = _water["NodeFrame"];
         _waterMorph = _water["Morph"];
+        _ripples = _water["Ripples"];
         _behind = _water["Behind"];
         _waves = _water["Waves"];
         _seaShape = _water["SeaShape"];
@@ -83,15 +104,18 @@ public sealed class LandscapeRenderer : IDisposable
         var low = new Vector3[Surface.Count];
         var high = new Vector3[Surface.Count];
         var tiling = new float[Surface.Count];
+        var softness = new float[Surface.Count];
         for (int s = 0; s < Surface.Count; ++s)
         {
             low[s] = Atmosphere.Linear(style.Recolor(world.Palette[s].Low));
             high[s] = Atmosphere.Linear(style.Recolor(world.Palette[s].High));
             tiling[s] = 1f / SurfacePatterns.Repeat[s];
+            softness[s] = SurfaceTraits.All[s].Softness;
         }
         _ground["LowColors"]?.SetValue(low);
         _ground["HighColors"]?.SetValue(high);
         _ground["Tiling"]?.SetValue(new[] { new Vector4(tiling[0], tiling[1], tiling[2], tiling[3]), new Vector4(tiling[4], tiling[5], tiling[6], tiling[7]) });
+        _ground["Softness"]?.SetValue(new[] { new Vector4(softness[0], softness[1], softness[2], softness[3]), new Vector4(softness[4], softness[5], softness[6], softness[7]) });
         _ground["Shine"]?.SetValue(new[] { new Vector4(0.02f, 0.02f, 0.02f, 0.06f) * style.Shine, new Vector4(0.06f, 0.1f, 0.35f, 0.05f) * style.Shine });
         _ground["Texturing"]?.SetValue(new Vector4(style.ToneContrast, style.Relief, style.Interlock, style.Variation));
         _ground["Strata"]?.SetValue(new Vector4(world.StrataAmount, 1f / world.StrataHeight, style.Contours, style.ContourSpacing));
@@ -139,10 +163,10 @@ public sealed class LandscapeRenderer : IDisposable
     {
         _nodeFrame?.SetValue(new Vector3(node.X - frame.Eye.X, node.Z - frame.Eye.Z, node.Size));
         _morph?.SetValue(Landscape.MorphRange(node));
-        _skirt?.SetValue(node.Size / NodeLayout.Quads * (node.Size <= NodeLayout.Quads * frame.Style.MeshSpacing * 1.01f ? 0.25f : 2f));
+        _skirt?.SetValue(node.HasHoles ? 0f : node.Size / NodeLayout.Quads * (node.Size <= NodeLayout.Quads * frame.Style.MeshSpacing * 1.01f ? 0.25f : 2f));
     }
 
-    public void Draw(Landscape landscape, SceneFrame frame)
+    public void Draw(Landscape landscape, SceneFrame frame, TrackMap tracks)
     {
         _visible.Clear();
         foreach (var node in landscape.Active)
@@ -163,11 +187,16 @@ public sealed class LandscapeRenderer : IDisposable
 
         _ground.Begin(frame);
         _wetReach?.SetValue(Wash);
+        _brush?.SetValue(new Vector4(Ring.Center.X - frame.Eye.X, Ring.Center.Z - frame.Eye.Z, Ring.Radius, Ring.Visible ? 0.8f : 0f));
+        _trackMap?.SetValue(tracks.Texture);
+        _trackFrame?.SetValue(tracks.Frame(frame.Eye));
         _device.Indices = landscape.Indices;
         var style = frame.Style;
         foreach (var node in _visible)
         {
-            var technique = ShowLevels ? _levels : style.Faceted ? _faceted : _textured;
+            var technique = ShowLevels ? _levels
+                : style.Faceted ? (node.HasHoles ? _facetedHoles : _faceted)
+                : node.HasHoles ? _texturedHoles : _textured;
             _ground.Effect.CurrentTechnique = technique;
             SetNode(node, frame);
             var slot = node.Slot!;
@@ -204,7 +233,10 @@ public sealed class LandscapeRenderer : IDisposable
     /// <param name="submerged">The eye is under the surface, or close enough that part of the view may be.</param>
     public void DrawWater(Landscape landscape, SceneFrame frame, Texture2D behind, Sea sea, bool submerged)
     {
+        for (int i = 0; i < RippleCount; ++i)
+            _relativeRipples[i] = new Vector4(Ripples[i].X - frame.Eye.X, Ripples[i].Y - frame.Eye.Z, Ripples[i].Z, Ripples[i].W);
         _water.Begin(frame);
+        _ripples?.SetValue(_relativeRipples);
         _behind?.SetValue(behind);
         _waves?.SetValue(sea.Waves);
         _seaShape?.SetValue(sea.Shape);

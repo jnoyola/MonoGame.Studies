@@ -12,7 +12,7 @@ public sealed class LaunchOptions
     /// <summary>Which of <see cref="SeaState.All"/>, instead of the world's own.</summary>
     public int? Sea;
     public float? Hour;
-    /// <summary>Start from this place, looking this way (degrees); Y is above the ground.</summary>
+    /// <summary>Start flying, from this place looking this way (degrees); Y is above the ground.</summary>
     public Vector3? Eye;
     public float Yaw, Pitch;
     /// <summary>Hold each frame until everything it shows is loaded, so a run repeats exactly.</summary>
@@ -51,7 +51,7 @@ public sealed class LaunchOptions
         return options;
     }
 
-    /// <summary>A world as asked for here, under its own name.</summary>
+    /// <summary>A world as asked for here, under its own name, so that its saved edits are its own too.</summary>
     public WorldRecipe Adapt(WorldRecipe recipe)
     {
         if (Heightmap is not null)

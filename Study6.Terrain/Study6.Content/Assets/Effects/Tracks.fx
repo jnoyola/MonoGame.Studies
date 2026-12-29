@@ -1,12 +1,34 @@
-// Puffs.fx: soft particles (Puffs.cs).
+// Tracks.fx: presses footprints and ruts into the track map (TrackMap.cs), and draws soft particles.
 #include "Common.fxh"
 
-struct PuffInput
+struct StampInput
 {
-    float4 Position : POSITION0;    // relative to the camera, and the puff's own number
+    float4 Position : POSITION0;    // clip space
     float4 Color : COLOR0;
-    float2 Uv : TEXCOORD0;          // -1..1 across it
+    float2 Uv : TEXCOORD0;          // -1..1 across the stamp
 };
+
+struct StampOutput
+{
+    float4 Position : SV_Position;
+    float4 Color : TEXCOORD0;
+    float2 Uv : TEXCOORD1;
+};
+
+StampOutput VSStamp(StampInput vin)
+{
+    StampOutput vout;
+    vout.Position = vin.Position;
+    vout.Color = vin.Color;
+    vout.Uv = vin.Uv;
+    return vout;
+}
+
+float4 PSStamp(StampOutput pin) : SV_Target0
+{
+    float edge = 1.0 - smoothstep(0.55, 1.0, length(pin.Uv));
+    return float4(pin.Color.rrr * edge, 1);
+}
 
 struct PuffOutput
 {
@@ -17,7 +39,7 @@ struct PuffOutput
     float4 Screen : TEXCOORD3;
 };
 
-PuffOutput VSPuff(PuffInput vin)
+PuffOutput VSPuff(StampInput vin)
 {
     PuffOutput vout;
     vout.Position = mul(float4(vin.Position.xyz, 1), ViewProjection);
@@ -49,4 +71,5 @@ float4 PSPuffOver(PuffOutput pin) : SV_Target0
 }
 
 TECHNIQUE(PuffOver, VSPuff, PSPuffOver)
+TECHNIQUE(Stamp, VSStamp, PSStamp)
 TECHNIQUE(Puff, VSPuff, PSPuff)

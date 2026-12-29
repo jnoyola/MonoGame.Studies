@@ -4,10 +4,11 @@ using Study6.Game.Input;
 
 namespace Study6.Game;
 
-/// <summary>Prompts for the controls, what is shown and the study's switches. Text is built once.</summary>
+/// <summary>Prompts for the controls, what is shown and the study's switches. Text is rebuilt only when it changes.</summary>
 public sealed class Hud(PlayerControls controls)
 {
     private readonly string[] _on = Lines(true), _off = Lines(false);
+    private bool? _promptsFor;
     private string _prompts = "";
 
     private static string[] Lines(bool on)
@@ -18,10 +19,13 @@ public sealed class Hud(PlayerControls controls)
         return lines;
     }
 
-    public void Draw(SpriteBatch batch, SpriteFont font, Texture2D white, Rectangle screen, bool[] toggles, string title, string status)
+    public void Draw(SpriteBatch batch, SpriteFont font, Texture2D white, Rectangle screen, bool[] toggles, bool sculpting, string title, string status)
     {
-        if (_prompts.Length == 0)
-            _prompts = Prompts();
+        if (sculpting != _promptsFor)
+        {
+            _promptsFor = sculpting;
+            _prompts = Prompts(sculpting);
+        }
         var size = font.MeasureString(_prompts);
         var scale = MathF.Min(1f, (screen.Width - 48f) / size.X);
         var at = new Vector2(screen.Center.X - size.X * scale / 2f, screen.Bottom - size.Y * scale - 18f);
@@ -49,11 +53,15 @@ public sealed class Hud(PlayerControls controls)
     private static void Panel(SpriteBatch batch, Texture2D white, Vector2 at, Vector2 size)
         => batch.Draw(white, new Rectangle((int)at.X - 10, (int)at.Y - 6, (int)size.X + 20, (int)size.Y + 12), Color.Black * 0.4f);
 
-    private string Prompts()
+    private string Prompts(bool sculpting)
     {
         var s = controls.Store;
-        int[] actions = [controls.Move, controls.Up, controls.Down, controls.Fast, controls.World, controls.Style, controls.Sea,
-            controls.Earlier, controls.Later, controls.Quit];
+        int[] actions = sculpting
+            ? [controls.Move, controls.Up, controls.Down, controls.Fast, controls.Apply, controls.Undo, controls.NextBrush,
+                controls.NextSurface, controls.Narrower, controls.Wider, controls.Mode, controls.World, controls.Style,
+                controls.Sea, controls.Earlier, controls.Later]
+            : [controls.Move, controls.Jump, controls.Fast, controls.Throw, controls.Roll, controls.Mode, controls.World,
+                controls.Style, controls.Sea, controls.Earlier, controls.Later, controls.Respawn, controls.Quit];
         var parts = new List<string>();
         foreach (var action in actions)
         {

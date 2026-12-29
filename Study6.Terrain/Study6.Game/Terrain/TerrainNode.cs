@@ -39,7 +39,7 @@ public struct NodeVertex
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 public struct NodeTexel
 {
-    /// <summary>Normal X and Z, openness, and the depth of water, as a square root.</summary>
+    /// <summary>Normal X and Z, openness (0 marks a hole), and the depth of water, as a square root.</summary>
     public Color Shape;
     /// <summary>Weights of the first and last four surfaces.</summary>
     public Color WeightsA, WeightsB;
@@ -61,14 +61,16 @@ public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
     public readonly NodeVertex[] Mesh = new NodeVertex[NodeLayout.MeshVertices];
     public readonly NodeTexel[] Texels = new NodeTexel[NodeLayout.MapSize * NodeLayout.MapSize];
     public TerrainNode? Node;
+    public int Version;
     public float MinHeight, MaxHeight, WaterLevel;
-    public bool HasWater;
+    public bool HasWater, HasHoles;
     private volatile bool _done;
     public bool Done => _done;
 
     public void Begin(TerrainNode node)
     {
         Node = node;
+        Version = node.Version;
         _done = false;
     }
 
@@ -97,6 +99,7 @@ public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
         MinHeight = float.MaxValue;
         MaxHeight = float.MinValue;
         HasWater = false;
+        HasHoles = _block.HasHoles;
         WaterLevel = float.MinValue;
         for (int z = 0; z < n; ++z)
         {
@@ -158,7 +161,7 @@ public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
                 ref var texel = ref Texels[i];
                 texel.Shape = new Color(
                     ToByte(-dx * inverse * 0.5f + 0.5f), ToByte(-dz * inverse * 0.5f + 0.5f),
-                    ToByte(open),
+                    _block.Hole[i] ? (byte)0 : ToByte(open),
                     depth > 0f ? ToByte(MathF.Sqrt(MathF.Min(1f, depth / DeepestWater))) : (byte)0);
                 texel.WeightsA = new Color(ToByte(weights[0]), ToByte(weights[1]), ToByte(weights[2]), ToByte(weights[3]));
                 texel.WeightsB = new Color(ToByte(weights[4]), ToByte(weights[5]), ToByte(weights[6]), ToByte(weights[7]));
@@ -207,14 +210,17 @@ public sealed class TerrainNode(int level, float x, float z, float size)
     public readonly float X = x, Z = z, Size = size;
     public TerrainNode[]? Children;
     public NodeSlot? Slot;
+    /// <summary>Counts edits under this node; the one its slot was built from.</summary>
+    public int Version, BuiltVersion;
     /// <summary>From the camera, when last drawn.</summary>
     public float Distance;
     public bool Building;
     public int LastUsed;
     public float MinHeight, MaxHeight, WaterLevel;
-    public bool HasWater;
+    public bool HasWater, HasHoles;
 
     public bool Ready => Slot is not null;
+    public bool Stale => Slot is null || BuiltVersion != Version;
 
     /// <summary>The four nodes one level finer; made on first need.</summary>
     public TerrainNode[] Split()

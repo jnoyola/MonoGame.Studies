@@ -7,7 +7,9 @@ float4 Wind;                // direction xz, strength, speed
 float Inset;                // draws a solid thing's shadow this much smaller, so its levels of detail don't shade each other
 float Fade;                 // 1 whole; below, a dithered share of the pixels
 float2 ViewportSize;
+float3 Watched;             // what the camera follows, relative to the camera; zero when it follows nothing
 float4 GrassShape;          // height, width, distance it ends at, how much wider for blades thinned out
+float4 Benders[8];          // what pushes grass aside: relative position, radius
 
 struct PlantInput
 {
@@ -102,10 +104,16 @@ float4 PSPlantFading(PlantOutput pin) : SV_Target0
     return PSPlant(pin);
 }
 
-// For plants close by: leaves the camera is among dissolve.
+// For plants close by: leaves the camera is among dissolve, and so do those between it and what it follows.
 float4 PSPlantNear(PlantOutput pin) : SV_Target0
 {
-    Dither(pin.Screen, smoothstep(0.8, 2.4, length(pin.Rel)));
+    float whole = smoothstep(0.8, 2.4, length(pin.Rel));
+    float reach = length(Watched);
+    float3 along = Watched / max(reach, 0.01);
+    float depth = dot(pin.Rel, along);
+    float aside = length(pin.Rel - along * depth);
+    float inFront = 1.0 - smoothstep(reach - 1.0, reach - 0.3, depth);
+    Dither(pin.Screen, min(whole, lerp(1.0, smoothstep(0.9, 1.7, aside), inFront)));
     return PSPlant(pin);
 }
 
@@ -128,6 +136,12 @@ PlantOutput VSGrass(PlantInput vin)
     float wave = sin(dot(at, Wind.xy) * 0.35 - Time * Wind.w * 1.6 + sin(at.x * 0.11 + at.y * 0.07) * 2.0) * 0.5 + 0.5;
     float quiver = sin(Time * Wind.w * 5.0 + vin.Tint.w * 40.0) * 0.12;
     float2 lean = Wind.xy * Wind.z * (wave * 0.55 + 0.1 + quiver);
+    for (int i = 0; i < 8; ++i)
+    {
+        float3 away = rel - Benders[i].xyz;
+        float close = saturate(1.0 - length(away) / max(Benders[i].w, 0.01));
+        lean += away.xz / max(length(away.xz), 0.05) * close * 1.7;
+    }
     lean *= up * up * height * (1.0 - vin.Tip.a * 0.5);
     rel.xz += lean;
     rel.y -= dot(lean, lean) / max(height, 0.05) * 0.45;

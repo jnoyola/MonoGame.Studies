@@ -8,6 +8,7 @@
 
 TEXTURE(Behind, Clamp, Linear, None)    // the scene without water; distance in alpha
 
+float4 Ripples[4];      // relative xz, age, strength
 float4 Facing;          // the view's right and forward on the ground plane
 float4 ToScreen[3];     // the view and projection's x, y and w: as a matrix its unused z would shift what follows
 
@@ -131,6 +132,17 @@ float4 PSWater(WaterOutput pin) : SV_Target0
     slope += (tex2D(WaterMapSampler, turned / 150.0 + bent2 * 0.08 + Time * float2(0.006, 0.004)).rg
         + tex2D(WaterMapSampler, across / 410.0 + bent2 * 0.04 + Time * float2(-0.002, 0.003)).gr - 1.0) * WaterStyle.y * 0.35 * saturate(distance / 500.0 - 0.1) * pin.World.w;
 
+    float rings = 0;
+    for (int i = 0; i < 4; ++i)
+    {
+        [branch] if (Ripples[i].w <= 0.0)
+            continue;
+        float2 from = rel.xz - Ripples[i].xy;
+        float reach = length(from);
+        float wave = sin((reach - Ripples[i].z * 2.6) * 9.0) * exp(-abs(reach - Ripples[i].z * 2.6) * 2.2) * Ripples[i].w;
+        slope += from / max(reach, 0.05) * wave * 0.5;
+        rings += saturate(wave - 0.25);
+    }
     float3 shape = normalize(pin.Wave.xyz);
     float3 n = normalize(shape + float3(-slope.x, 0, -slope.y));
     float3 facet = normalize(cross(ddx(rel), ddy(rel)));
@@ -231,7 +243,7 @@ float4 PSWater(WaterOutput pin) : SV_Target0
     float cap = pin.Wave.w * lerp(2.7, 2.3, storm) - lerp(0.80, 0.58, storm) + (broad - 0.5) * 1.6 - (1.0 - SeaLook.x) * 0.35;
     cap = max(cap, saturate(0.12 + pin.Wave.w * 0.7 + (broad - 0.5) * 1.1) * 0.5 * storm);
     cap = min(saturate(cap), 0.86) * saturate(SeaLook.x * 3.0) * saturate(depth * 0.5) * pin.World.w;
-    cover = saturate(max(cover, cap) * WaterStyle.z * 1.25);
+    cover = saturate(max(cover, cap) * WaterStyle.z * 1.25 + rings * 0.7);
     float crisp = (Bands.x > 0.0 ? 0.06 : 0.3) + min(distance * 0.003, 0.7);
     float foam = smoothstep(1.0 - cover, 1.0 - cover + crisp, lace) * step(0.01, cover) * saturate(1.5 - distance * 0.0005);
     // Bubbles under the lace, a paler water.

@@ -16,9 +16,11 @@ TEXTURE(Pattern4, Wrap, Anisotropic, Linear)
 TEXTURE(Pattern5, Wrap, Anisotropic, Linear)
 TEXTURE(Pattern6, Wrap, Anisotropic, Linear)
 TEXTURE(Pattern7, Wrap, Anisotropic, Linear)
+TEXTURE(TrackMap, Clamp, Linear, None)
 
 float3 LowColors[8], HighColors[8];
 float4 Tiling[2];           // one over each surface's repeat, metres
+float4 Softness[2];         // how deep feet sink into each surface
 float4 Shine[2];
 float4 Texturing;           // tone contrast, relief of light, sharpness of blends, large-scale variation
 float4 Strata;              // layered rock: amount, one over the layers' height; contour lines: amount, spacing
@@ -26,6 +28,8 @@ float3 StrataColor;
 float3 WaterTint;
 float WetReach;             // how far above the water the wash wets the ground
 float WaterPaint;           // 1 paints water into the ground, on nodes too coarse to hold a river's mesh
+float4 TrackFrame;          // world xz of the tracks' corner relative to the camera, one over their size, texel
+float4 Brush;               // the sculpting ring: relative xz, radius, strength
 
 struct TerrainOutput
 {
@@ -143,7 +147,11 @@ float3 Marks(float3 color, float3 rel, float height)
     float heavy = abs(frac(level * 0.2 - 0.5) - 0.5) * 5.0;
     float ink = max((1.0 - saturate(apart / width - 0.35)) * 0.55, 1.0 - saturate(heavy / width - 0.9)) * saturate(1.6 - width * 3.0);
     color *= 1.0 - Strata.z * ink * 0.75;
-    return color;
+
+    float ring = abs(length(rel.xz - Brush.xy) - Brush.z);
+    float inside = saturate(1.0 - length(rel.xz - Brush.xy) / max(Brush.z, 0.01));
+    float line_ = 1.0 - saturate(ring / (0.03 * Brush.z + 0.05));
+    return color + Brush.w * (line_ * 0.9 + inside * 0.05);
 }
 
 float3 UnpackNormal(float2 xz)
@@ -163,11 +171,20 @@ float4 ShadeTerrain(TerrainOutput pin, float4 shape)
 
     Ground ground = Blend(a, b, n, pin.World.xy, pin.Grid.w);
 
+    // Tracks press soft ground down: a dent in the light and darker, packed colour.
+    float2 trackUv = (pin.Rel.xz - TrackFrame.xy) * TrackFrame.z;
+    float soft = dot(a, Softness[0]) + dot(b, Softness[1]);
+    float pressed = tex2Dlod(TrackMapSampler, float4(trackUv, 0, 0)).r;
+    float2 dent = float2(tex2Dlod(TrackMapSampler, float4(trackUv + float2(TrackFrame.w, 0), 0, 0)).r,
+        tex2Dlod(TrackMapSampler, float4(trackUv + float2(0, TrackFrame.w), 0, 0)).r) - pressed;
+    float inWindow = step(max(abs(trackUv.x - 0.5), abs(trackUv.y - 0.5)), 0.49);
+    soft *= inWindow;
+
     float near = saturate(1.35 - length(pin.Rel) * 0.004);
-    float2 lean = ground.Tilt * Texturing.y * near;
+    float2 lean = ground.Tilt * Texturing.y * near + dent * soft * 2.2;
     n = normalize(float3(n.x + lean.x, n.y, n.z + lean.y));
 
-    float3 albedo = ground.Color;
+    float3 albedo = ground.Color * (1.0 - pressed * soft * 0.42);
     float depth = shape.a * shape.a * 40.0;
     // Wet as far up as the wash reaches, and below.
     float wet = smoothstep(-WetReach, -0.01, pin.World.z + (Variation(pin.World.xy * 9.0) - 0.5) * 0.1);
@@ -192,8 +209,16 @@ float4 PSTerrain(TerrainOutput pin) : SV_Target0
     return ShadeTerrain(pin, SampleShape(pin));
 }
 
+// Only nodes with holes pay for discarding.
+float4 PSTerrainHoles(TerrainOutput pin) : SV_Target0
+{
+    float4 shape = SampleShape(pin);
+    clip(shape.b - 0.17);
+    return ShadeTerrain(pin, shape);
+}
+
 // Whole triangles: the normal of the plane itself, and the maps read at its middle.
-float4 PSFacets(TerrainOutput pin) : SV_Target0
+float4 ShadeFacets(TerrainOutput pin, uniform bool holes)
 {
     float2 cell = pin.Grid.xy * 64.0;
     float2 corner = floor(cell);
@@ -202,6 +227,8 @@ float4 PSFacets(TerrainOutput pin) : SV_Target0
     float2 uv = MapCoordinate(middle / 64.0);
     float2 dx = ddx(pin.Grid.xy), dy = ddy(pin.Grid.xy);
     float4 shape = tex2Dgrad(ShapeMapSampler, uv, dx, dy);
+    if (holes)
+        clip(shape.b - 0.17);
     float4 a = tex2Dgrad(WeightMapASampler, uv, dx, dy);
     float4 b = tex2Dgrad(WeightMapBSampler, uv, dx, dy);
     float3 n = normalize(cross(ddx(pin.Rel), ddy(pin.Rel)));
@@ -227,6 +254,8 @@ float4 PSFacets(TerrainOutput pin) : SV_Target0
     return ToScene(Marks(lit, pin.Rel, pin.Grid.w), pin.Rel);
 }
 
+float4 PSFacets(TerrainOutput pin) : SV_Target0 { return ShadeFacets(pin, false); }
+float4 PSFacetsHoles(TerrainOutput pin) : SV_Target0 { return ShadeFacets(pin, true); }
 
 // Levels of detail in colour, with the mesh drawn over them.
 float4 PSLevels(TerrainOutput pin) : SV_Target0
@@ -252,6 +281,8 @@ ShadowOutput VSShadow(NodeInput vin)
 }
 
 TECHNIQUE(Textured, VSTerrain, PSTerrain)
+TECHNIQUE(TexturedHoles, VSTerrain, PSTerrainHoles)
 TECHNIQUE(Faceted, VSTerrain, PSFacets)
+TECHNIQUE(FacetedHoles, VSTerrain, PSFacetsHoles)
 TECHNIQUE(Levels, VSTerrain, PSLevels)
 TECHNIQUE(Shadow, VSShadow, PSShadow)

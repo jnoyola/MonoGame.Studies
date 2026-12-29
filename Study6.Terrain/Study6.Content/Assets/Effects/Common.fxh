@@ -1,5 +1,5 @@
-// Common.fxh: the light, air and grading every surface shares, so that ground, plants and
-// water belong to the same place whatever the style. Set by SceneEffect.Begin (SceneFrame.cs).
+// Common.fxh: the light, air and grading every surface shares, so that ground, plants, water and
+// character belong to the same place whatever the style. Set by SceneEffect.Begin (SceneFrame.cs).
 // Positions are relative to the camera: float precision holds anywhere in a large world.
 
 #define TECHNIQUE(name, vsname, psname) \

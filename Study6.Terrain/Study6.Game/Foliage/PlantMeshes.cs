@@ -8,18 +8,18 @@ namespace Study6.Game.Foliage;
 public enum Species : byte { Pine, Oak, Birch, DeadTree, Cactus, Bush, Rock, Boulder, Count }
 
 /// <summary>What a species is like apart from its mesh, at scale 1.</summary>
-public sealed record SpeciesTraits(float Radius, float Height, float NearRange, float MiddleRange, float FarRange, bool Trunk, bool Leaves)
+public sealed record SpeciesTraits(float Radius, float Height, float NearRange, float MiddleRange, float FarRange, bool Trunk, bool Solid, bool Leaves)
 {
     public static readonly SpeciesTraits[] All =
     [
-        new(2.6f, 11f, 36f, 120f, 2600f, true, true),     // Pine
-        new(4.2f, 9.5f, 36f, 120f, 2600f, true, true),    // Oak
-        new(2.4f, 10f, 36f, 120f, 2600f, true, true),     // Birch
-        new(2.2f, 6.5f, 42f, 120f, 900f, true, false),     // DeadTree
-        new(1.2f, 4.6f, 40f, 120f, 900f, true, true),     // Cactus
-        new(1.1f, 1.2f, 30f, 80f, 320f, false, true),    // Bush
-        new(0.9f, 0.9f, 30f, 90f, 380f, false, false),     // Rock
-        new(3.4f, 3.6f, 60f, 200f, 1800f, false, false),   // Boulder
+        new(2.6f, 11f, 36f, 120f, 2600f, true, true, true),     // Pine
+        new(4.2f, 9.5f, 36f, 120f, 2600f, true, true, true),    // Oak
+        new(2.4f, 10f, 36f, 120f, 2600f, true, true, true),     // Birch
+        new(2.2f, 6.5f, 42f, 120f, 900f, true, true, false),     // DeadTree
+        new(1.2f, 4.6f, 40f, 120f, 900f, true, true, true),     // Cactus
+        new(1.1f, 1.2f, 30f, 80f, 320f, false, false, true),    // Bush
+        new(0.9f, 0.9f, 30f, 90f, 380f, false, true, false),     // Rock
+        new(3.4f, 3.6f, 60f, 200f, 1800f, false, true, false),   // Boulder
     ];
 }
 
@@ -34,6 +34,8 @@ public sealed class PlantMeshes : IDisposable
     private readonly PlantMesh[,] _meshes = new PlantMesh[(int)Species.Count, Levels];
     /// <summary>Grass clumps: seven curved blades, seven simple ones, four single triangles.</summary>
     public readonly PlantMesh[] Grass = new PlantMesh[Levels];
+    /// <summary>Solid shapes, three corners a triangle, at scale 1; empty for what can be walked through.</summary>
+    public static readonly Vector3[][] Solids = BuildSolids();
 
     public PlantMesh this[Species species, int level] => _meshes[(int)species, level];
 
@@ -290,6 +292,34 @@ public sealed class PlantMeshes : IDisposable
             }
         }
         return b;
+    }
+
+    private static Vector3[][] BuildSolids()
+    {
+        var solids = new Vector3[(int)Species.Count][];
+        for (int s = 0; s < solids.Length; ++s)
+        {
+            var traits = SpeciesTraits.All[s];
+            if (!traits.Solid)
+            {
+                solids[s] = [];
+                continue;
+            }
+            var b = new PlantBuilder();
+            if (traits.Trunk)
+                b.Limb(new Vector3(0f, -0.5f, 0f), new Vector3(0f, MathF.Min(5f, traits.Height * 0.6f), 0f), 0.36f, 0.3f, 6, Color.White, true);
+            else
+                b = Model((Species)s, PlantForm.Faceted, (Species)s == Species.Boulder ? 2 : 1);
+            // Clockwise as drawn, counter-clockwise as collided with.
+            solids[s] = new Vector3[b.Indices.Count];
+            for (int i = 0; i < b.Indices.Count; i += 3)
+            {
+                solids[s][i] = b.Vertices[b.Indices[i]].Position;
+                solids[s][i + 1] = b.Vertices[b.Indices[i + 2]].Position;
+                solids[s][i + 2] = b.Vertices[b.Indices[i + 1]].Position;
+            }
+        }
+        return solids;
     }
 
     public void Dispose()

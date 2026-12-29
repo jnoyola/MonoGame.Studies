@@ -3,6 +3,7 @@ using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
 using Study6.Game.Foliage;
 using Study6.Game.Interaction;
+using Study6.Game.Physics;
 using Study6.Game.Rendering;
 using Study6.Game.Terrain;
 using Study6.Game.Threading;
@@ -10,19 +11,15 @@ using Study6.Game.Threading;
 namespace Study6.Game;
 
 /// <summary>
-/// The terrain as a game uses it: open a world in a style, move the camera, ask what is where, and draw.
-/// Holds the systems and calls them in order; the work stays in them.
+/// The terrain as a game uses it: open a world in a style, move the camera, change the ground, ask what is
+/// where, and draw. Holds the systems and calls them in order; the work stays in them.
 /// </summary>
 public sealed class TerrainScene : IDisposable
 {
     private readonly GraphicsDevice _device;
     private readonly JobQueue _jobs = new();
     private readonly Effect _mapWrite;
-    private readonly SceneEffect _sky;
-    private readonly SceneEffect _foliageEffect;
-    private readonly SceneEffect _puffEffect;
-    private readonly Puffs _puffs;
-    private readonly SeaSpray _spray;
+    private readonly SceneEffect _sky, _foliageEffect;
     private readonly VertexBuffer _screen;
     private readonly SceneTargets _targets;
     private readonly LensRenderer _lens;
@@ -37,6 +34,8 @@ public sealed class TerrainScene : IDisposable
     public readonly LandscapeRenderer Renderer;
     public readonly SunShadows Shadows;
     public readonly SceneFrame Frame = new();
+    public readonly SceneEffect StampEffect;
+    public readonly TrackMap Tracks;
     public readonly Sea Sea = new();
 
     // The open world.
@@ -45,14 +44,15 @@ public sealed class TerrainScene : IDisposable
     public Landscape Landscape { get; private set; } = null!;
     public FoliageField Foliage { get; private set; } = null!;
     public PlantMeshes Meshes { get; private set; } = null!;
-    public GroundSampler Ground { get; private set; } = null!;
+    public TerrainCollider Ground { get; private set; } = null!;
+    public CollisionWorld Collision { get; private set; } = null!;
 
     /// <summary>The water the camera is at or under, as of <see cref="Prepare"/>.</summary>
     public CameraWater CameraWater { get; private set; }
 
     public bool IsOpen => World is not null;
     public bool IsBuilding => _building is not null;
-    /// <summary>A new landscape is still loading: nothing to see yet.</summary>
+    /// <summary>A new landscape is still loading: nothing to see or stand on yet.</summary>
     public bool IsLoading { get; private set; }
     /// <summary>Everything the camera needs is loaded.</summary>
     public bool Settled => Landscape.Settled && (!ShowFoliage || Foliage.Settled);
@@ -67,10 +67,9 @@ public sealed class TerrainScene : IDisposable
         _mapWrite = content.Load<Effect>("Effects/MapWrite");
         _sky = new SceneEffect(content.Load<Effect>("Effects/Sky"));
         _foliageEffect = new SceneEffect(content.Load<Effect>("Effects/Foliage"));
-        _puffEffect = new SceneEffect(content.Load<Effect>("Effects/Puffs"));
-        _puffs = new Puffs(device);
-        _spray = new SeaSpray(_puffs);
+        StampEffect = new SceneEffect(content.Load<Effect>("Effects/Tracks"));
         Renderer = new LandscapeRenderer(device, content);
+        Tracks = new TrackMap(device);
         Frame.NoiseMap = SurfacePatterns.NoiseMap(device);
         _screen = new VertexBuffer(device, VertexPosition.VertexDeclaration, 3, BufferUsage.WriteOnly);
         _screen.SetData(new VertexPosition[] { new(new Vector3(-1f, -1f, 0f)), new(new Vector3(-1f, 3f, 0f)), new(new Vector3(3f, -1f, 0f)) });
@@ -81,7 +80,7 @@ public sealed class TerrainScene : IDisposable
     }
 
     /// <summary>Starts opening a world in a style: simulated in the background the first time. See <see cref="TryFinishOpening"/>.</summary>
-    /// <param name="layers">The game's own changes to the land, over rivers and roads.</param>
+    /// <param name="layers">The game's own changes to the land, over rivers and roads and under the player's edits.</param>
     public void Open(WorldRecipe recipe, VisualStyle style, params ITerrainLayer[] layers)
     {
         _nextLayers = layers;
@@ -104,14 +103,18 @@ public sealed class TerrainScene : IDisposable
         if (changed || World!.Spacing != Style.MeshSpacing || !_nextLayers.SequenceEqual(_layers))
         {
             _layers = _nextLayers;
+            var edits = changed ? null : World!.Edits;
             Landscape?.Dispose();
-            World = new TerrainWorld(recipe, result, Style.MeshSpacing, _layers);
+            World = new TerrainWorld(recipe, result, Style.MeshSpacing, edits, _layers);
             Landscape = new Landscape(_device, World, _jobs, _mapWrite);
-            Ground = new GroundSampler(World);
+            Ground = new TerrainCollider(World);
             Landscape.Hurry = IsLoading = true;
         }
         if (changed)
+        {
             Hour = recipe.Hour;
+            Tracks.Clear();
+        }
         Foliage?.Dispose();
         if (_plantForm != Style.Plants)
         {
@@ -120,6 +123,7 @@ public sealed class TerrainScene : IDisposable
             _plantForm = Style.Plants;
         }
         Foliage = new FoliageField(_device, World, Style, _jobs, Meshes, _foliageEffect);
+        Collision = new CollisionWorld(Ground, Foliage);
         SetSea(changed ? recipe.Sea : Sea.State, now: true);
         Renderer.Dress(recipe, Style);
         Renderer.DressWater(_lens.Effect, recipe, Style);
@@ -129,7 +133,7 @@ public sealed class TerrainScene : IDisposable
     /// <summary>Changes the sea, over a few seconds.</summary>
     public void SetSea(SeaState state, bool now = false) => Sea.Set(state, Style.MeshSpacing, World.Recipe.WorldSize, now);
 
-    /// <summary>Height of the water's surface over a place at this moment, with its waves.</summary>
+    /// <summary>Height of the water's surface over a place at this moment, with its waves; what floats goes by this.</summary>
     public float WaterHeight(float x, float z, in GroundSample ground, out Vector2 lean)
     {
         lean = default;
@@ -140,19 +144,34 @@ public sealed class TerrainScene : IDisposable
         return ground.Water + sea.Height;
     }
 
-    /// <summary>Spray where the sea breaks near the camera.</summary>
-    public void UpdateSpray(Vector3 eye, float dt)
+    /// <summary>Changes the ground: what is drawn, stood on and growing there follows, within a frame or two.</summary>
+    public void Apply(in BrushStroke stroke) => Invalidate(World.Edits.Apply(in stroke, World));
+
+    private void Invalidate(Rectangle area)
     {
-        if (!IsBuilding && ShowWater)
-            _spray.Update(this, eye);
-        _puffs.Update(dt);
+        Landscape.Invalidate(area);
+        Ground.Invalidate(area);
+        Foliage.Invalidate(area);
+    }
+
+    public void SaveEdits(string path) => World.Edits.Save(path);
+
+    public bool LoadEdits(string path)
+    {
+        var before = World.Edits.Areas();
+        if (!World.Edits.Load(path))
+            return false;
+        // What was edited goes back, what is edited comes in; the rest of the world stands.
+        foreach (var area in before.Union(World.Edits.Areas()))
+            Invalidate(area);
+        return true;
     }
 
     /// <summary>
-    /// Loads what the camera needs and draws shadows: everything that isn't the screen, which comes next, in
-    /// <see cref="Draw"/>. <paramref name="wait"/> holds the frame until all of it is loaded.
+    /// Loads what the camera needs and draws shadows and tracks: everything that isn't the screen, which
+    /// comes next, in <see cref="Draw"/>. <paramref name="wait"/> holds the frame until all of it is loaded.
     /// </summary>
-    public void Prepare(Vector3 eye, Matrix view, Matrix projection, float time, float dt, bool wait)
+    public void Prepare(Vector3 eye, Matrix view, Matrix projection, float time, float dt, bool wait, Action<int>? drawCasters)
     {
         Frame.SetCamera(eye, view, projection, _device.Viewport);
         Frame.Time = time;
@@ -165,32 +184,41 @@ public sealed class TerrainScene : IDisposable
         Renderer.WaveReach = Sea.Highest;
         Renderer.Wash = 0.1f + MathF.Min(Sea.Breakers, 3.4f) * 0.22f;
         Landscape.Update(eye, wait);
-        Foliage.Update(eye, wait);
+        Foliage.Update(eye, dt, wait);
         if (IsLoading && Landscape.Settled && Foliage.Settled)
             Landscape.Hurry = IsLoading = false;
         CameraWater = ShowWater ? _waterline.Find(eye, dt) : default;
+        Tracks.Draw(StampEffect.Effect, eye, dt);
 
         Shadows.Update(Frame, World.Map, wait);
         Shadows.Begin();
-        for (int cascade = 0; cascade < SunShadows.Cascades && ShowShadows; ++cascade)
+        for (int cascade = 0; cascade < SunShadows.Cascades; ++cascade)
         {
             Shadows.SetCascade(cascade);
+            if (!ShowShadows)
+                continue;
             Renderer.DrawShadow(Landscape, Frame, Shadows, cascade);
             if (ShowFoliage)
                 Foliage.DrawShadow(Frame, Shadows, cascade);
+            drawCasters?.Invoke(cascade);
         }
     }
 
-    /// <summary>Draws the world to the screen.</summary>
-    public void Draw()
+    /// <summary>
+    /// Draws the world to the screen. <paramref name="drawSolids"/> draws the game's own among it, and
+    /// <paramref name="drawAir"/> what floats in front, over the water: dust and spray. It is given the scene
+    /// without water, to be hidden by, when there is water; or nothing, when the depth buffer has it all.
+    /// </summary>
+    public void Draw(Action drawSolids, Action<Texture2D?> drawAir)
     {
         _targets.Begin();
         _device.BlendState = BlendState.Opaque;
         _device.DepthStencilState = DepthStencilState.Default;
         _device.RasterizerState = RasterizerState.CullCounterClockwise;
-        Renderer.Draw(Landscape, Frame);
+        Renderer.Draw(Landscape, Frame, Tracks);
         if (ShowFoliage)
             Foliage.Draw(Frame);
+        drawSolids();
 
         // Behind everything drawn, so its pixels are only shaded where they show.
         _sky.Begin(Frame);
@@ -206,8 +234,21 @@ public sealed class TerrainScene : IDisposable
             _lens.BeginWater(_targets, Frame);
             Renderer.DrawWater(Landscape, Frame, _targets.Scene, Sea, CameraWater.Near);
         }
-        _puffs.Draw(_puffEffect, Frame, watered ? _targets.Scene : null);
+        drawAir(watered ? _targets.Scene : null);
         _lens.Draw(_targets, watered ? _targets.Watered : _targets.Scene, Frame, CameraWater);
+    }
+
+    public void DrawStones(Stones stones)
+    {
+        _foliageEffect.Begin(Frame);
+        stones.Draw(_foliageEffect, Meshes, _foliageEffect.Technique("Plant"), Frame.Eye);
+    }
+
+    public void DrawStoneShadows(Stones stones, int cascade)
+    {
+        _foliageEffect.BeginShadow(Frame, Shadows.Matrices[cascade]);
+        _foliageEffect["Inset"]?.SetValue(0f);
+        stones.Draw(_foliageEffect, Meshes, _foliageEffect.Technique("PlantShadow"), Frame.Eye);
     }
 
     public void Dispose()
@@ -218,7 +259,7 @@ public sealed class TerrainScene : IDisposable
         _jobs.Dispose();
         Renderer.Dispose();
         Shadows.Dispose();
-        _puffs.Dispose();
+        Tracks.Dispose();
         _targets.Dispose();
         _screen.Dispose();
         Frame.NoiseMap?.Dispose();

@@ -4,24 +4,10 @@ using Study6.Game.Rendering;
 
 namespace Study6.Game.Interaction;
 
-/// <summary>Small soft particles, for spray. Fixed memory.</summary>
+/// <summary>Small soft particles: dust from feet, spray from water, smoke and earth from a blast. Fixed memory.</summary>
 public sealed class Puffs : IDisposable
 {
     private const int Capacity = 3000;
-
-    private struct Corner(Vector4 position, Color color, Vector2 uv) : IVertexType
-    {
-        public Vector4 Position = position;
-        public Color Color = color;
-        public Vector2 Uv = uv;
-
-        public static readonly VertexDeclaration Declaration = new(
-            new VertexElement(0, VertexElementFormat.Vector4, VertexElementUsage.Position, 0),
-            new VertexElement(16, VertexElementFormat.Color, VertexElementUsage.Color, 0),
-            new VertexElement(20, VertexElementFormat.Vector2, VertexElementUsage.TextureCoordinate, 0));
-
-        readonly VertexDeclaration IVertexType.VertexDeclaration => Declaration;
-    }
 
     private struct Puff
     {
@@ -34,7 +20,7 @@ public sealed class Puffs : IDisposable
     private readonly GraphicsDevice _device;
     private readonly DynamicVertexBuffer _vertices;
     private readonly IndexBuffer _indices;
-    private readonly Corner[] _corners = new Corner[Capacity * 4];
+    private readonly StampVertex[] _corners = new StampVertex[Capacity * 4];
     private readonly Puff[] _puffs = new Puff[Capacity];
     private int _count;
     private XorShiftRandom _random = new(1);
@@ -42,7 +28,7 @@ public sealed class Puffs : IDisposable
     public Puffs(GraphicsDevice device)
     {
         _device = device;
-        _vertices = new DynamicVertexBuffer(device, Corner.Declaration, _corners.Length, BufferUsage.WriteOnly);
+        _vertices = new DynamicVertexBuffer(device, StampVertex.Declaration, _corners.Length, BufferUsage.WriteOnly);
         var indices = new ushort[Capacity * 6];
         ReadOnlySpan<int> order = [0, 1, 2, 2, 1, 3];
         for (int i = 0; i < indices.Length; ++i)
@@ -112,7 +98,7 @@ public sealed class Puffs : IDisposable
             for (int k = 0; k < 4; ++k)
             {
                 var uv = new Vector2((k & 1) * 2 - 1, (k >> 1) * 2 - 1);
-                _corners[i * 4 + k] = new Corner(new Vector4(centre + (right * uv.X + up * uv.Y) * p.Size, p.Seed), color, uv);
+                _corners[i * 4 + k] = new StampVertex(new Vector4(centre + (right * uv.X + up * uv.Y) * p.Size, p.Seed), color, uv);
             }
         }
         _vertices.SetData(_corners, 0, _count * 4, SetDataOptions.Discard);

@@ -1,5 +1,6 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
+using Study6.Game.Physics;
 using Study6.Game.Rendering;
 using Study6.Game.Terrain;
 using Study6.Game.Threading;
@@ -8,17 +9,18 @@ namespace Study6.Game.Foliage;
 
 /// <summary>
 /// The trees, rocks and grass around the camera: cells planted in the background, drawn instanced with a
-/// level of detail per block. Trees reach kilometres out; grass grows
+/// level of detail per block, and solid to everything that moves. Trees reach kilometres out; grass grows
 /// in small cells close by and thins with distance, its blades widening to keep the same cover (the
 /// scheme of Ghost of Tsushima's grass; Wohllaib, GDC 2021, there on the GPU).
 /// </summary>
-public sealed class FoliageField : IDisposable
+public sealed class FoliageField : IColliderSource, IDisposable
 {
     private const float PlantCellSize = 128f;
     private const float GrassCellSize = 16f;
     private const int MaxInFlight = 16;
-    /// <summary>Metres around the camera where plants may dissolve: a crown's width and more.</summary>
-    private const float NearReach = 7f;
+    /// <summary>Metres around the camera where plants may dissolve: as far as it stands from its target, and a crown's width.</summary>
+    private const float NearReach = 11f;
+    private const int BenderCount = 8;
 
     private readonly GraphicsDevice _device;
     private readonly JobQueue _jobs;
@@ -28,17 +30,26 @@ public sealed class FoliageField : IDisposable
     private readonly PlantingPlan _plan;
     private readonly SceneEffect _effect;
     private readonly EffectTechnique _whole, _fading, _near, _grass, _shadow;
-    private readonly EffectParameter? _cellOrigin, _inset, _wind, _fade, _viewport, _grassShape;
+    private readonly EffectParameter? _cellOrigin, _inset, _wind, _fade, _viewport, _grassShape, _benders, _watchedPoint;
 
     private readonly Layer _plants;
     private readonly Layer _turf;
     private readonly VertexBufferBinding[] _streams = new VertexBufferBinding[2];
+    private readonly Vector4[] _bend = new Vector4[BenderCount];
+    private readonly Vector4[] _bendRelative = new Vector4[BenderCount];
+    private int _nextBender;
     private Vector3 _eye;
 
     /// <summary>How far plants and grass are drawn, metres.</summary>
     public float PlantRange = 2200f, GrassRange = 95f;
     public Vector2 WindDirection = Vector2.Normalize(new Vector2(0.8f, 0.6f));
     public float WindStrength = 1f, WindSpeed = 1f;
+
+    /// <summary>
+    /// What the camera follows, if anything: leaves between the two dissolve, so walking under a tree
+    /// never hides the character. Set each frame.
+    /// </summary>
+    public Vector3? Watched;
 
     public bool ShowPlants = true, ShowGrass = true;
 
@@ -68,6 +79,8 @@ public sealed class FoliageField : IDisposable
         _fade = effect["Fade"];
         _viewport = effect["ViewportSize"];
         _grassShape = effect["GrassShape"];
+        _benders = effect["Benders"];
+        _watchedPoint = effect["Watched"];
     }
 
     /// <summary>A set of cells of one size, kept around the camera.</summary>
@@ -113,7 +126,7 @@ public sealed class FoliageField : IDisposable
                         Cells[(x, z)] = cell = new PlantCell(x, z, size);
                     if (cell.Built && cell.Count > 0)
                         Near.Add(cell);
-                    if (!cell.Building && !cell.Built)
+                    if (!cell.Building && cell.BuiltVersion != cell.Version)
                         _wanted.Add(cell);
                 }
             }
@@ -169,7 +182,7 @@ public sealed class FoliageField : IDisposable
                 }
                 var cell = build.Cell!;
                 cell.Building = false;
-                cell.Built = true;
+                cell.BuiltVersion = build.Version;
                 cell.Count = build.Count;
                 cell.MinHeight = build.MinHeight;
                 cell.MaxHeight = build.MaxHeight;
@@ -188,10 +201,23 @@ public sealed class FoliageField : IDisposable
                     ((DynamicVertexBuffer)cell.Buffer).SetData(build.Instances, 0, build.Count, SetDataOptions.Discard);
                 }
                 if (!grass)
+                {
+                    // Kept for collision; the cell takes the build's array and gives it its own.
+                    (cell.Instances, build.Instances) = (build.Instances, cell.Instances);
                     build.Starts.CopyTo(cell.Starts, 0);
+                }
                 build.Cell = null;
                 _free.Push(build);
                 _building.RemoveAt(i);
+            }
+        }
+
+        public void Invalidate(Rectangle area)
+        {
+            foreach (var cell in Cells.Values)
+            {
+                if (cell.X * size <= area.Right && (cell.X + 1) * size >= area.Left && cell.Z * size <= area.Bottom && (cell.Z + 1) * size >= area.Top)
+                    ++cell.Version;
             }
         }
 
@@ -204,9 +230,11 @@ public sealed class FoliageField : IDisposable
         }
     }
 
-    public void Update(Vector3 eye, bool wait = false)
+    public void Update(Vector3 eye, float dt, bool wait = false)
     {
         _eye = eye;
+        for (int i = 0; i < BenderCount; ++i)
+            _bend[i].W = MathF.Max(0f, _bend[i].W - dt * 0.9f);   // springs back
         do
         {
             _plants.Update(PlantRange);
@@ -217,12 +245,34 @@ public sealed class FoliageField : IDisposable
         while (wait && !Settled);
     }
 
+    /// <summary>Pushes grass aside here for a moment. Close to the last push, moves that one along.</summary>
+    public void Bend(Vector3 at, float radius)
+    {
+        for (int i = 0; i < BenderCount; ++i)
+        {
+            if (_bend[i].W > 0f && Vector3.DistanceSquared(new Vector3(_bend[i].X, _bend[i].Y, _bend[i].Z), at) < 0.16f)
+            {
+                _bend[i].W = MathF.Max(_bend[i].W, radius);
+                return;
+            }
+        }
+        _bend[_nextBender] = new Vector4(at, radius);
+        _nextBender = (_nextBender + 1) % BenderCount;
+    }
+
+    public void Invalidate(Rectangle area)
+    {
+        _plants.Invalidate(area);
+        _turf.Invalidate(area);
+    }
+
     public void Draw(SceneFrame frame)
     {
         DrawnPlants = DrawnGrass = 0;
         _effect.Begin(frame);
         _wind?.SetValue(new Vector4(WindDirection, WindStrength, WindSpeed));
         _viewport?.SetValue(frame.Viewport);
+        _watchedPoint?.SetValue(Watched is { } watched ? watched - frame.Eye : Vector3.Zero);
         if (ShowGrass)
             DrawTurf(frame);
         if (!ShowPlants)
@@ -325,6 +375,9 @@ public sealed class FoliageField : IDisposable
     {
         if (_turf.Near.Count == 0)
             return;
+        for (int i = 0; i < BenderCount; ++i)
+            _bendRelative[i] = new Vector4(_bend[i].X - frame.Eye.X, _bend[i].Y - frame.Eye.Y, _bend[i].Z - frame.Eye.Z, _bend[i].W);
+        _benders?.SetValue(_bendRelative);
         _effect.Effect.CurrentTechnique = _grass;
         _device.RasterizerState = RasterizerState.CullNone;
         var height = _recipe.Grass.Height * _style.GrassHeight;
@@ -391,6 +444,68 @@ public sealed class FoliageField : IDisposable
                     Submit(_meshes[(Species)s, level], cell.Buffer!, runStart, runEnd - runStart, _shadow);
             }
         }
+    }
+
+    public void Gather(Vector3 min, Vector3 max, TriangleBuffer into)
+    {
+        const float reach = 6f;
+        const float side = PlantCellSize / PlantCell.Blocks;
+        int x0 = (int)MathF.Floor((min.X - reach) / side), x1 = (int)MathF.Floor((max.X + reach) / side);
+        int z0 = (int)MathF.Floor((min.Z - reach) / side), z1 = (int)MathF.Floor((max.Z + reach) / side);
+        for (int bz = z0; bz <= z1; ++bz)
+        {
+            for (int bx = x0; bx <= x1; ++bx)
+            {
+                int cx = (int)MathF.Floor(bx / (float)PlantCell.Blocks), cz = (int)MathF.Floor(bz / (float)PlantCell.Blocks);
+                if (!_plants.Cells.TryGetValue((cx, cz), out var cell) || cell.Count == 0)
+                    continue;
+                var block = (bz - cz * PlantCell.Blocks) * PlantCell.Blocks + bx - cx * PlantCell.Blocks;
+                for (int s = 0; s < (int)Species.Count; ++s)
+                {
+                    var traits = SpeciesTraits.All[s];
+                    if (!traits.Solid)
+                        continue;
+                    for (int i = cell.Starts[s * PlantCell.BlockCount + block]; i < cell.Starts[s * PlantCell.BlockCount + block + 1]; ++i)
+                        AddSolid(cell, i, s, traits, min, max, into);
+                }
+            }
+        }
+    }
+
+    private static void AddSolid(PlantCell cell, int i, int species, SpeciesTraits traits, Vector3 min, Vector3 max, TriangleBuffer into)
+    {
+        ref var instance = ref cell.Instances[i];
+        var at = cell.Origin + instance.Position;
+        var radius = (traits.Trunk ? 0.5f : traits.Radius * 1.6f) * instance.Scale;
+        if (at.X + radius < min.X || at.X - radius > max.X || at.Z + radius < min.Z || at.Z - radius > max.Z
+            || at.Y - radius > max.Y || at.Y + traits.Height * 1.4f * instance.Scale < min.Y)
+            return;
+        var solid = PlantMeshes.Solids[species];
+        for (int k = 0; k < solid.Length; k += 3)
+            into.Add(cell.Origin + instance.Place(solid[k]), cell.Origin + instance.Place(solid[k + 1]), cell.Origin + instance.Place(solid[k + 2]));
+    }
+
+    private readonly TriangleBuffer _ray = new();
+
+    /// <summary>Plants are met within the first 60 metres of a ray.</summary>
+    public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out RayHit hit)
+    {
+        hit = default;
+        maxDistance = MathF.Min(maxDistance, 60f);
+        var end = origin + direction * maxDistance;
+        _ray.Clear();
+        Gather(Vector3.Min(origin, end), Vector3.Max(origin, end), _ray);
+        var best = 2f;
+        for (int i = 0; i < _ray.Count; ++i)
+        {
+            if (!CollisionMath.SegmentTriangle(origin, end, _ray.A[i], _ray.B[i], _ray.C[i], out var t) || t >= best)
+                continue;
+            best = t;
+            hit.Distance = t * maxDistance;
+            hit.Point = origin + direction * hit.Distance;
+            hit.Normal = Vector3.Dot(_ray.Normal[i], direction) > 0f ? -_ray.Normal[i] : _ray.Normal[i];
+        }
+        return best <= 1f;
     }
 
     public void Dispose()
