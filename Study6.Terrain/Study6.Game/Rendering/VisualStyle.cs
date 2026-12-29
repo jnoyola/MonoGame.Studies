@@ -5,8 +5,11 @@ namespace Study6.Game.Rendering;
 /// <summary>How surface patterns are drawn (<see cref="SurfacePatterns"/>).</summary>
 public enum PatternKind { Natural, Brushed, None }
 
+/// <summary>How plants are modelled (<see cref="Foliage.PlantMeshes"/>).</summary>
+public enum PlantForm { Leafy, Rounded, Faceted }
+
 /// <summary>
-/// A way of drawing any world, as data: the same ground and shaders give a natural, a painted, a
+/// A way of drawing any world, as data: the same ground, shaders and plants give a natural, a painted, a
 /// low-poly or an inked look. A new style is a new instance of this.
 /// </summary>
 public sealed record VisualStyle
@@ -41,6 +44,10 @@ public sealed record VisualStyle
     public float ShadowTintAmount, ShadowLift = 1f;
     /// <summary>Haze, against the world's own.</summary>
     public float Haze = 1f;
+
+    // Plants.
+    public PlantForm Plants = PlantForm.Leafy;
+    public float GrassHeight = 1f, GrassWidth = 1f, GrassDensity = 1f;
 
     // Water.
     /// <summary>Metres of water one can see through; wave height; foam; steps of colour (0 smooth).</summary>
@@ -83,6 +90,10 @@ public sealed record VisualStyle
         ShadowTint = new Color(120, 150, 235),
         ShadowTintAmount = 0.6f,
         Haze = 0.9f,
+        Plants = PlantForm.Rounded,
+        GrassHeight = 1.1f,
+        GrassWidth = 1.5f,
+        GrassDensity = 0.8f,
         WaterClarity = 4.5f,
         Waves = 0.55f,
         Foam = 1f,
@@ -105,6 +116,10 @@ public sealed record VisualStyle
         ShadowTint = new Color(130, 140, 210),
         ShadowTintAmount = 0.35f,
         Haze = 0.85f,
+        Plants = PlantForm.Faceted,
+        GrassDensity = 0.35f,
+        GrassWidth = 2.6f,
+        GrassHeight = 0.9f,
         WaterClarity = 5f,
         Waves = 0.8f,
         Foam = 0.9f,
@@ -135,6 +150,9 @@ public sealed record VisualStyle
         Haze = 0.55f,
         Paper = new Color(250, 232, 196),
         PaperAmount = 0.5f,
+        Plants = PlantForm.Rounded,
+        GrassDensity = 0.35f,
+        GrassWidth = 1.3f,
         WaterClarity = 3f,
         Waves = 0.25f,
         Foam = 1f,

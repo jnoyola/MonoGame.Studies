@@ -2,8 +2,8 @@ namespace Study6.Game.Terrain;
 
 /// <summary>
 /// A square grid of terrain samples being built: every channel the <see cref="ITerrainLayer"/> stack
-/// writes. The same block serves a landscape node at any level of detail and a tile of
-/// ground samples, so what is drawn and measured always agree. Reused between builds.
+/// writes. The same block serves a landscape node at any level of detail, a tile of ground samples and a cell of
+/// trees, so what is drawn, measured and planted always agree. Reused between builds.
 /// </summary>
 public sealed class TerrainBlock
 {
@@ -22,6 +22,8 @@ public sealed class TerrainBlock
     public float[] Flow = [];
     /// <summary>0..1: surfaced by a road; and the bed of a river.</summary>
     public float[] Road = [], RiverBed = [];
+    /// <summary>1 lets foliage grow, 0 keeps it clear.</summary>
+    public float[] Growth = [];
 
     /// <summary>Scratch for layers: distance to and values of the nearest spline.</summary>
     internal float[] NearDistance = [], NearLevel = [], NearWidth = [];
@@ -40,6 +42,7 @@ public sealed class TerrainBlock
             Flow = new float[count];
             Road = new float[count];
             RiverBed = new float[count];
+            Growth = new float[count];
             NearDistance = new float[count];
             NearLevel = new float[count];
             NearWidth = new float[count];
@@ -49,6 +52,7 @@ public sealed class TerrainBlock
         Array.Clear(Flow, 0, count);
         Array.Clear(Road, 0, count);
         Array.Clear(RiverBed, 0, count);
+        Array.Fill(Growth, 1f, 0, count);
     }
 }
 

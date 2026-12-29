@@ -210,6 +210,7 @@ public sealed class SplineLayer(TerrainSpline[] splines, bool river) : ITerrainL
         if (distance < half + bank * 0.3f && block.Water[i] < level)
             block.Water[i] = level;
         block.RiverBed[i] = 1f - Noise.SmoothStep(0f, 1f, (distance - half) / (bank * 0.4f));
+        block.Growth[i] *= 1f - block.RiverBed[i];
         block.Flow[i] = MathF.Max(block.Flow[i], block.RiverBed[i]);
     }
 
@@ -221,5 +222,6 @@ public sealed class SplineLayer(TerrainSpline[] splines, bool river) : ITerrainL
         block.Height[i] = level + (block.Height[i] - level) * blend;
         var road = 1f - Noise.SmoothStep(half * 0.7f, half * 1.15f, distance);
         block.Road[i] = MathF.Max(block.Road[i], road * (1f - ford));
+        block.Growth[i] *= Noise.SmoothStep(half, half + 1.2f, distance);
     }
 }

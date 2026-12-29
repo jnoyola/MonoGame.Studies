@@ -1,7 +1,7 @@
 namespace Study6.Game.Terrain;
 
 /// <summary>
-/// The eight surfaces a world is made of. Rules refer to the slot; what it looks
+/// The eight surfaces a world is made of. Rules and foliage refer to the slot; what it looks
 /// like (heather or savanna for <see cref="Grass"/>) is up to each world's palette and the visual style.
 /// </summary>
 public static class Surface

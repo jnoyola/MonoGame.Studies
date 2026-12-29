@@ -59,6 +59,8 @@ public sealed class Game : Microsoft.Xna.Framework.Game
     public int NodesDrawn => _scene?.Renderer.DrawnNodes ?? 0;
     public int NodesResident => _scene?.Landscape?.ResidentNodes ?? 0;
     public int NodesInFlight => _scene?.Landscape?.NodesInFlight ?? 0;
+    public int PlantsDrawn => _scene?.Foliage?.DrawnPlants ?? 0;
+    public int GrassDrawn => _scene?.Foliage?.DrawnGrass ?? 0;
     public bool Settled => _scene is { IsOpen: true, Settled: true };
 
     protected override void LoadContent()
@@ -188,6 +190,9 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _scene.Renderer.ShowLevels = _toggles[StudyToggle.Levels];
         _scene.Landscape.Frozen = _toggles[StudyToggle.Freeze];
         _scene.ShowShadows = _toggles[StudyToggle.Shadows];
+        _scene.ShowFoliage = _toggles[StudyToggle.Plants] || _toggles[StudyToggle.Grass];
+        _scene.Foliage.ShowPlants = _toggles[StudyToggle.Plants];
+        _scene.Foliage.ShowGrass = _toggles[StudyToggle.Grass];
         _scene.ShowWater = _toggles[StudyToggle.Water];
     }
 

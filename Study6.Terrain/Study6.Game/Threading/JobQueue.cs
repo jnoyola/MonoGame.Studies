@@ -10,7 +10,7 @@ public interface IBackgroundJob
 
 /// <summary>
 /// Persistent low-priority threads that take jobs in order, for work that may span frames: building
-/// terrain as the camera moves. Callers keep few jobs in flight and pick the most urgent each
+/// terrain and foliage as the camera moves. Callers keep few jobs in flight and pick the most urgent each
 /// frame, so a turn of the camera is never stuck behind old requests.
 /// </summary>
 public sealed class JobQueue : IDisposable

@@ -36,6 +36,7 @@ public class Builder : ContentBuilder
         content.Include("Effects/Water.fx");
         content.Include("Effects/Sky.fx");
         content.Include("Effects/Lens.fx");
+        content.Include("Effects/Foliage.fx");
         content.Include("Effects/Puffs.fx");
 
         content.Include("Fonts/Tahoma_14.spritefont");

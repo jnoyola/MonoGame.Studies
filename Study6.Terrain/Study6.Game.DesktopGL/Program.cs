@@ -27,12 +27,14 @@ if (keysField != null)
 AgentTools.Attach(game, args, new()
 {
     ShowHud = true,
-    Notes = "Controls (also on screen):\nWASD - Move\nMouse - Look\nSpace, Ctrl - Up, down\nShift - Faster\nF1 F2 F3 - Next world, next style, next sea\n[ ] - Time of day\n1-5 - Study toggles",
+    Notes = "Controls (also on screen):\nWASD - Move\nMouse - Look\nSpace, Ctrl - Up, down\nShift - Faster\nF1 F2 F3 - Next world, next style, next sea\n[ ] - Time of day\n1-7 - Study toggles",
     CustomMetrics =
     [
         ("nodes drawn", () => game.NodesDrawn),
         ("nodes resident", () => game.NodesResident),
         ("nodes in flight", () => game.NodesInFlight),
+        ("plants drawn", () => game.PlantsDrawn),
+        ("grass clumps drawn", () => game.GrassDrawn),
         ("settled", () => game.Settled ? 1 : 0),
     ],
 });

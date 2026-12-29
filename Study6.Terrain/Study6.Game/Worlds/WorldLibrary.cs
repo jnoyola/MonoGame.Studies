@@ -1,4 +1,5 @@
 using Microsoft.Xna.Framework;
+using Study6.Game.Foliage;
 using Study6.Game.Rendering;
 using Study6.Game.Terrain;
 
@@ -13,7 +14,7 @@ public static class WorldLibrary
     private static SurfaceColors C(int low, int high) => new(Rgb(low), Rgb(high));
     private static Color Rgb(int hex) => new(hex >> 16 & 255, hex >> 8 & 255, hex & 255);
 
-    /// <summary>Alpine valleys: meadows below, rock and snow above, lakes and rivers between.</summary>
+    /// <summary>Alpine valleys: forest below, rock and snow above, lakes and rivers between.</summary>
     public static readonly WorldRecipe Highlands = new()
     {
         Name = "Highlands",
@@ -42,6 +43,16 @@ public static class WorldLibrary
             new(Surface.Rock) { SlopeFrom = 40f, SlopeSoft = 5f },
             new(Surface.Snow) { HeightFrom = 335f, HeightSoft = 28f, HeightNoise = 85f, SlopeTo = 44f, SlopeSoft = 7f },
         ],
+        Scatter =
+        [
+            new(Species.Pine) { Spacing = 4.4f, Density = 0.95f, Cover = 0.22f, HeightFrom = 6f, HeightTo = 300f, SlopeTo = 36f, Clumping = 0.94f, ClumpScale = 330f, ScaleFrom = 0.7f, ScaleTo = 1.45f, Tint = Rgb(0x5d8048), On = [1f, 0.8f, 0.7f, 0f, 0.15f, 0f, 0f, 0f] },
+            new(Species.Birch) { Spacing = 10f, Density = 0.5f, HeightTo = 120f, SlopeTo = 24f, Clumping = 0.95f, ClumpScale = 240f, Wetness = 0.8f, Tint = Rgb(0xa5b45a) },
+            new(Species.Oak) { Spacing = 17f, Density = 0.4f, HeightTo = 110f, SlopeTo = 20f, Clumping = 0.8f, ClumpScale = 280f, Tint = Rgb(0x7d9a48) },
+            new(Species.Bush) { Spacing = 7f, Density = 0.28f, HeightTo = 260f, Clumping = 0.7f, ClumpScale = 70f, ScaleFrom = 0.5f, ScaleTo = 1.2f, Tint = Rgb(0x76913f), TintVariation = 0.2f },
+            new(Species.Rock) { Spacing = 8f, Density = 0.3f, HeightFrom = 0.2f, SlopeTo = 44f, Clumping = 0.75f, ClumpScale = 90f, ScaleFrom = 0.3f, ScaleTo = 1.5f, Tilt = 0.8f, Sink = 0.12f, Tint = Rgb(0x96938a), On = [0.16f, 0.25f, 0.6f, 0.2f, 1f, 0.5f, 0.15f, 0f] },
+            new(Species.Boulder) { Spacing = 46f, Density = 0.4f, HeightFrom = 1f, SlopeTo = 40f, Clumping = 0.5f, ScaleFrom = 0.4f, ScaleTo = 1.5f, Tilt = 0.7f, Sink = 0.14f, Tint = Rgb(0x8f8b82), On = [0.25f, 0.4f, 0.6f, 0.1f, 1f, 0.7f, 0.3f, 0f] },
+        ],
+        Grass = new GrassSettings { Density = 7f, Height = 0.5f, Tip = Rgb(0xa3ac68), TipAmount = 0.45f, Flowers = 0.03f, FlowerA = Rgb(0xf4f1e6), FlowerB = Rgb(0xb888d8) },
         SkyTop = Rgb(0x3a70be),
         SkyHorizon = Rgb(0xb2cde2),
         Hour = 9.2f,
@@ -75,6 +86,15 @@ public static class WorldLibrary
             new(Surface.Sand) { HeightTo = 3.4f, HeightSoft = 0.8f, HeightNoise = 1.6f, SlopeTo = 26f },
             new(Surface.Rock) { SlopeFrom = 39f, SlopeSoft = 3f },
         ],
+        Scatter =
+        [
+            new(Species.Oak) { Spacing = 10f, Density = 0.7f, HeightFrom = 4.5f, SlopeTo = 28f, Clumping = 0.93f, ClumpScale = 210f, ScaleFrom = 0.65f, ScaleTo = 1.35f, Tint = Rgb(0x6fb04a) },
+            new(Species.Birch) { Spacing = 14f, Density = 0.4f, HeightFrom = 5f, SlopeTo = 24f, Clumping = 0.95f, ClumpScale = 180f, Tint = Rgb(0xf0a0b4), TintVariation = 0.08f },
+            new(Species.Bush) { Spacing = 7f, Density = 0.3f, HeightFrom = 4f, Clumping = 0.7f, ClumpScale = 60f, ScaleFrom = 0.5f, ScaleTo = 1.3f, Tint = Rgb(0x74b848) },
+            new(Species.Rock) { Spacing = 10f, Density = 0.3f, HeightFrom = -1f, SlopeTo = 44f, ScaleFrom = 0.4f, ScaleTo = 1.6f, Tilt = 0.7f, Sink = 0.12f, Tint = Rgb(0xb4a894), On = [0.15f, 0.15f, 0.7f, 0.4f, 1f, 0.5f, 0f, 0f] },
+            new(Species.Boulder) { Spacing = 42f, Density = 0.45f, HeightFrom = -3f, SlopeTo = 42f, ScaleFrom = 0.4f, ScaleTo = 1.5f, Tilt = 0.6f, Sink = 0.14f, Tint = Rgb(0xa89c8a), On = [0.25f, 0.2f, 0.7f, 0.8f, 1f, 0.8f, 0f, 0f] },
+        ],
+        Grass = new GrassSettings { Density = 6f, Height = 0.55f, Tip = Rgb(0xd2e878), TipAmount = 0.55f, Flowers = 0.05f, FlowerA = Rgb(0xffffff), FlowerB = Rgb(0xffd84a) },
         SkyTop = Rgb(0x2f86dc),
         SkyHorizon = Rgb(0xb8e2f2),
         WaterShallow = Rgb(0x55d6c8),
@@ -113,6 +133,15 @@ public static class WorldLibrary
             new(Surface.Grass) { FlowFrom = 0.6f, FlowSoft = 0.12f, SlopeTo = 16f, Strength = 0.8f },
             new(Surface.Rock) { SlopeFrom = 33f, SlopeSoft = 4f },
         ],
+        Scatter =
+        [
+            new(Species.Cactus) { Spacing = 17f, Density = 0.55f, HeightFrom = 3f, SlopeTo = 22f, Clumping = 0.7f, ClumpScale = 200f, ScaleFrom = 0.5f, ScaleTo = 1.35f, Tint = Rgb(0x6d8a4c), On = [0.5f, 0.8f, 1f, 0.35f, 0.5f, 0f, 0f, 0f] },
+            new(Species.DeadTree) { Spacing = 34f, Density = 0.35f, HeightFrom = 3f, SlopeTo = 24f, Clumping = 0.4f, Tint = Rgb(0x9a8468), On = [1f, 1f, 0.8f, 0.2f, 0.5f, 0f, 0f, 0f] },
+            new(Species.Bush) { Spacing = 7.5f, Density = 0.4f, HeightFrom = 2f, SlopeTo = 26f, Clumping = 0.65f, ClumpScale = 90f, Wetness = 1.5f, ScaleFrom = 0.35f, ScaleTo = 0.95f, Tint = Rgb(0x9a9a58), TintVariation = 0.2f, On = [1f, 1f, 0.6f, 0.18f, 0.4f, 0f, 0f, 0f] },
+            new(Species.Rock) { Spacing = 7f, Density = 0.35f, HeightFrom = 0f, SlopeTo = 46f, ScaleFrom = 0.3f, ScaleTo = 1.6f, Tilt = 0.8f, Sink = 0.12f, Tint = Rgb(0xc07c54), On = [0.2f, 0.3f, 0.5f, 0.14f, 1f, 0.5f, 0f, 0f] },
+            new(Species.Boulder) { Spacing = 40f, Density = 0.5f, HeightFrom = 1f, SlopeTo = 42f, ScaleFrom = 0.4f, ScaleTo = 1.9f, Tilt = 0.6f, Sink = 0.14f, Tint = Rgb(0xb8704a), On = [0.2f, 0.3f, 0.5f, 0.15f, 1f, 0.8f, 0f, 0f] },
+        ],
+        Grass = new GrassSettings { Density = 3f, Height = 0.6f, Tip = Rgb(0xdcc684), TipAmount = 0.7f, Flowers = 0f, On = [1f, 0.6f, 0.05f, 0f, 0f, 0f, 0f, 0f] },
         SkyTop = Rgb(0x3f7cc0),
         SkyHorizon = Rgb(0xe6d2b8),
         Sun = Rgb(0xffeacc),
@@ -123,7 +152,7 @@ public static class WorldLibrary
         Visibility = 6500f,
     };
 
-    /// <summary>Snowfields and frozen ridges.</summary>
+    /// <summary>Snowbound forest and frozen ridges.</summary>
     public static readonly WorldRecipe Tundra = new()
     {
         Name = "Tundra",
@@ -149,6 +178,15 @@ public static class WorldLibrary
             new(Surface.Gravel) { HeightTo = 1.5f, HeightSoft = 0.7f, HeightNoise = 0.8f },
             new(Surface.Rock) { SlopeFrom = 41f, SlopeSoft = 5f },
         ],
+        Scatter =
+        [
+            new(Species.Pine) { Spacing = 5.6f, Density = 0.9f, Cover = 0.16f, HeightFrom = 4f, HeightTo = 215f, SlopeTo = 33f, Clumping = 0.95f, ClumpScale = 300f, ScaleFrom = 0.6f, ScaleTo = 1.4f, Tint = Rgb(0x6f8c84), TintVariation = 0.18f, On = [1f, 1f, 1f, 0f, 0.2f, 0f, 1f, 0f] },
+            new(Species.DeadTree) { Spacing = 26f, Density = 0.35f, HeightFrom = 3f, HeightTo = 200f, SlopeTo = 28f, Clumping = 0.5f, Tint = Rgb(0x8c847c), On = [1f, 1f, 1f, 0f, 0.4f, 0f, 1f, 0f] },
+            new(Species.Bush) { Spacing = 10f, Density = 0.22f, HeightFrom = 3f, HeightTo = 180f, Clumping = 0.7f, ClumpScale = 80f, ScaleFrom = 0.4f, ScaleTo = 1f, Tint = Rgb(0xc4d2e0), On = [1f, 1f, 1f, 0f, 0.2f, 0f, 0.7f, 0f] },
+            new(Species.Rock) { Spacing = 9f, Density = 0.26f, HeightFrom = 0f, SlopeTo = 46f, ScaleFrom = 0.3f, ScaleTo = 1.6f, Tilt = 0.7f, Sink = 0.16f, Tint = Rgb(0x868e9c), On = [0.4f, 0.4f, 0.5f, 0.3f, 1f, 0.5f, 0.3f, 0f] },
+            new(Species.Boulder) { Spacing = 44f, Density = 0.45f, HeightFrom = 0f, SlopeTo = 42f, ScaleFrom = 0.4f, ScaleTo = 1.5f, Tilt = 0.6f, Sink = 0.16f, Tint = Rgb(0x7c8494), On = [0.4f, 0.4f, 0.6f, 0.3f, 1f, 0.8f, 0.4f, 0f] },
+        ],
+        Grass = new GrassSettings { Density = 4f, Height = 0.4f, Tip = Rgb(0xb8b088), TipAmount = 0.5f, Flowers = 0f, On = [1f, 0.8f, 0f, 0f, 0f, 0f, 0f, 0f] },
         SkyTop = Rgb(0x5a86bc),
         SkyHorizon = Rgb(0xd4dfea),
         Sun = Rgb(0xffeedc),

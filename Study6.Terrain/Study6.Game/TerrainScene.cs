@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
+using Study6.Game.Foliage;
 using Study6.Game.Interaction;
 using Study6.Game.Rendering;
 using Study6.Game.Terrain;
@@ -18,6 +19,7 @@ public sealed class TerrainScene : IDisposable
     private readonly JobQueue _jobs = new();
     private readonly Effect _mapWrite;
     private readonly SceneEffect _sky;
+    private readonly SceneEffect _foliageEffect;
     private readonly SceneEffect _puffEffect;
     private readonly Puffs _puffs;
     private readonly SeaSpray _spray;
@@ -29,6 +31,7 @@ public sealed class TerrainScene : IDisposable
     private Task<WorldBuilder.Result>? _building;
     private WorldRecipe? _nextRecipe;
     private VisualStyle _nextStyle = VisualStyle.Natural;
+    private PlantForm? _plantForm;
     private ITerrainLayer[] _layers = [], _nextLayers = [];
 
     public readonly LandscapeRenderer Renderer;
@@ -40,6 +43,8 @@ public sealed class TerrainScene : IDisposable
     public TerrainWorld World { get; private set; } = null!;
     public VisualStyle Style { get; private set; } = VisualStyle.Natural;
     public Landscape Landscape { get; private set; } = null!;
+    public FoliageField Foliage { get; private set; } = null!;
+    public PlantMeshes Meshes { get; private set; } = null!;
     public GroundSampler Ground { get; private set; } = null!;
 
     /// <summary>The water the camera is at or under, as of <see cref="Prepare"/>.</summary>
@@ -50,17 +55,18 @@ public sealed class TerrainScene : IDisposable
     /// <summary>A new landscape is still loading: nothing to see yet.</summary>
     public bool IsLoading { get; private set; }
     /// <summary>Everything the camera needs is loaded.</summary>
-    public bool Settled => Landscape.Settled;
+    public bool Settled => Landscape.Settled && (!ShowFoliage || Foliage.Settled);
     public float Hour = 10f;
 
     // For comparing.
-    public bool ShowShadows = true, ShowWater = true;
+    public bool ShowFoliage = true, ShowShadows = true, ShowWater = true;
 
     public TerrainScene(GraphicsDevice device, ContentManager content)
     {
         _device = device;
         _mapWrite = content.Load<Effect>("Effects/MapWrite");
         _sky = new SceneEffect(content.Load<Effect>("Effects/Sky"));
+        _foliageEffect = new SceneEffect(content.Load<Effect>("Effects/Foliage"));
         _puffEffect = new SceneEffect(content.Load<Effect>("Effects/Puffs"));
         _puffs = new Puffs(device);
         _spray = new SeaSpray(_puffs);
@@ -106,6 +112,14 @@ public sealed class TerrainScene : IDisposable
         }
         if (changed)
             Hour = recipe.Hour;
+        Foliage?.Dispose();
+        if (_plantForm != Style.Plants)
+        {
+            Meshes?.Dispose();
+            Meshes = new PlantMeshes(_device, Style.Plants);
+            _plantForm = Style.Plants;
+        }
+        Foliage = new FoliageField(_device, World, Style, _jobs, Meshes, _foliageEffect);
         SetSea(changed ? recipe.Sea : Sea.State, now: true);
         Renderer.Dress(recipe, Style);
         Renderer.DressWater(_lens.Effect, recipe, Style);
@@ -151,7 +165,8 @@ public sealed class TerrainScene : IDisposable
         Renderer.WaveReach = Sea.Highest;
         Renderer.Wash = 0.1f + MathF.Min(Sea.Breakers, 3.4f) * 0.22f;
         Landscape.Update(eye, wait);
-        if (IsLoading && Landscape.Settled)
+        Foliage.Update(eye, wait);
+        if (IsLoading && Landscape.Settled && Foliage.Settled)
             Landscape.Hurry = IsLoading = false;
         CameraWater = ShowWater ? _waterline.Find(eye, dt) : default;
 
@@ -161,6 +176,8 @@ public sealed class TerrainScene : IDisposable
         {
             Shadows.SetCascade(cascade);
             Renderer.DrawShadow(Landscape, Frame, Shadows, cascade);
+            if (ShowFoliage)
+                Foliage.DrawShadow(Frame, Shadows, cascade);
         }
     }
 
@@ -172,6 +189,8 @@ public sealed class TerrainScene : IDisposable
         _device.DepthStencilState = DepthStencilState.Default;
         _device.RasterizerState = RasterizerState.CullCounterClockwise;
         Renderer.Draw(Landscape, Frame);
+        if (ShowFoliage)
+            Foliage.Draw(Frame);
 
         // Behind everything drawn, so its pixels are only shaded where they show.
         _sky.Begin(Frame);
@@ -193,7 +212,9 @@ public sealed class TerrainScene : IDisposable
 
     public void Dispose()
     {
+        Foliage?.Dispose();
         Landscape?.Dispose();
+        Meshes?.Dispose();
         _jobs.Dispose();
         Renderer.Dispose();
         Shadows.Dispose();

@@ -51,10 +51,13 @@ public static class StudyToggle
     public const int Levels = 0;
     public const int Freeze = 1;
     public const int Shadows = 2;
-    public const int Water = 3;
-    public const int Clock = 4;
-    public const int Count = 5;
+    public const int Plants = 3;
+    public const int Grass = 4;
+    public const int Water = 5;
+    public const int Clock = 6;
+    public const int Count = 7;
 
-    public static readonly string[] Names = ["Show levels of detail", "Freeze levels of detail", "Sun shadows", "Water", "Time passes"];
-    public static readonly bool[] Defaults = [false, false, true, true, false];
+    public static readonly string[] Names = ["Show levels of detail", "Freeze levels of detail", "Sun shadows", "Trees and rocks",
+        "Grass", "Water", "Time passes"];
+    public static readonly bool[] Defaults = [false, false, true, true, true, true, false];
 }

@@ -1,5 +1,5 @@
-// Common.fxh: the light, air and grading every surface shares, so that ground and water
-// belong to the same place whatever the style. Set by SceneEffect.Begin (SceneFrame.cs).
+// Common.fxh: the light, air and grading every surface shares, so that ground, plants and
+// water belong to the same place whatever the style. Set by SceneEffect.Begin (SceneFrame.cs).
 // Positions are relative to the camera: float precision holds anywhere in a large world.
 
 #define TECHNIQUE(name, vsname, psname) \
@@ -179,6 +179,19 @@ ShadowOutput ToShadow(float3 rel)
 }
 
 float4 PSShadow(ShadowOutput pin) : SV_Target0 { return float4(pin.Depth, 0, 0, 1); }
+
+// A 4x4 ordered pattern for a pixel, 0 to 15/16: showing a share of the pixels, instead of blending.
+float Bayer2(float2 a)
+{
+    a = floor(a);
+    return frac(a.x * 0.5 + a.y * a.y * 0.75);
+}
+
+float DitherPattern(float4 screen, float2 viewport)
+{
+    float2 pixel = (screen.xy / screen.w * float2(0.5, -0.5) + 0.5) * viewport;
+    return Bayer2(pixel * 0.5) * 0.25 + Bayer2(pixel);
+}
 
 // From light to the screen's colours, once, in Lens.fx.
 float3 Finish(float3 color)

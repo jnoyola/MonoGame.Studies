@@ -4,8 +4,8 @@ namespace Study6.Game.Terrain;
 
 /// <summary>
 /// A world ready to be asked about: the stack of layers that makes its ground, and the rules that surface
-/// it. Any square of it can be built at any spacing, from any thread; rendering and ground samples are
-/// both built this way, and nothing but the coarse map stays in memory.
+/// it. Any square of it can be built at any spacing, from any thread; rendering, ground samples and foliage are
+/// all built this way, and nothing but the coarse map stays in memory.
 /// </summary>
 public sealed class TerrainWorld
 {

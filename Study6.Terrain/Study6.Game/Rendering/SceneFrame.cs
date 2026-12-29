@@ -115,7 +115,7 @@ public sealed class SceneEffect
         _noiseMap?.SetValue(f.NoiseMap);
     }
 
-    /// <summary>For a shadow pass: the cascade's matrix.</summary>
+    /// <summary>For a shadow pass: the cascade's matrix, and the wind that moves plants in it.</summary>
     public void BeginShadow(SceneFrame f, Matrix cascade)
     {
         _viewProjection?.SetValue(cascade);
