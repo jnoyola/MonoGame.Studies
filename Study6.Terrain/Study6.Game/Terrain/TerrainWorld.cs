@@ -1,0 +1,43 @@
+using Microsoft.Xna.Framework;
+
+namespace Study6.Game.Terrain;
+
+/// <summary>
+/// A world ready to be asked about: the stack of layers that makes its ground. Any square of it
+/// can be built at any spacing, from any thread; rendering and ground samples are both built this
+/// way, and nothing but the coarse map stays in memory.
+/// </summary>
+public sealed class TerrainWorld
+{
+    private readonly ITerrainLayer[] _layers;
+
+    public readonly WorldRecipe Recipe;
+    public readonly MacroMap Map;
+    public readonly Vector3 Start;
+    /// <summary>Metres between vertices of the finest mesh: the ground that is walked on.</summary>
+    public readonly float Spacing = 1f;
+
+    /// <param name="extra">A game's own layers, over rivers and roads.</param>
+    public TerrainWorld(WorldRecipe recipe, WorldBuilder.Result built, params ITerrainLayer[] extra)
+    {
+        Recipe = recipe;
+        Map = built.Map;
+        Start = built.Start;
+        _layers =
+        [
+            new MacroLayer(Map, WorldRecipe.SeaLevel),
+            new DetailLayer(Map, recipe.Detail, WorldRecipe.SeaLevel, recipe.Seed),
+            new SplineLayer(built.Rivers, river: true),
+            new SplineLayer(built.Roads, river: false),
+            .. extra,
+        ];
+    }
+
+    /// <summary>Evaluates a square of samples: <paramref name="size"/> along each side from an origin.</summary>
+    public void Build(TerrainBlock block, float originX, float originZ, float spacing, int size)
+    {
+        block.Begin(originX, originZ, spacing, size);
+        foreach (var layer in _layers)
+            layer.Apply(block);
+    }
+}

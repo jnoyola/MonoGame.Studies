@@ -1,0 +1,40 @@
+using System.Reflection;
+using Microsoft.Xna.Framework.Input;
+using Synthapixel.MonoGame.AgentTools;
+using Study6.Game;
+
+using var game = new Game(LaunchOptions.Parse(args));
+
+// Pre-allocate memory.
+var keyboardAssembly = typeof(Keyboard).Assembly;
+var keyboardUtil = keyboardAssembly.GetType("Microsoft.Xna.Framework.Input.KeyboardUtil");
+if (keyboardUtil != null)
+{
+    // Call the KeyboardUtil static constructor up front, instead of waiting until the first key is pressed.
+    System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(keyboardUtil.TypeHandle);
+}
+var keysField = typeof(Keyboard).GetField("_keys", BindingFlags.NonPublic | BindingFlags.Static);
+if (keysField != null)
+{
+    var keys = keysField.GetValue(null);
+    if (keys is List<Keys> keyList)
+    {
+        // Make room for 8 keys to be pressed simultaneously, instead of expanding the list as keys are pressed.
+        keyList.EnsureCapacity(8);
+    }
+}
+
+AgentTools.Attach(game, args, new()
+{
+    ShowHud = true,
+    Notes = "Controls (also on screen):\nWASD - Move\nMouse - Look\nSpace, Ctrl - Up, down\nShift - Faster\n1 2 - Study toggles",
+    CustomMetrics =
+    [
+        ("nodes drawn", () => game.NodesDrawn),
+        ("nodes resident", () => game.NodesResident),
+        ("nodes in flight", () => game.NodesInFlight),
+        ("settled", () => game.Settled ? 1 : 0),
+    ],
+});
+
+game.Run();
