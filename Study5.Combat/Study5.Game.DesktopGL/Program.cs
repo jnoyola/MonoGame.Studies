@@ -7,10 +7,11 @@ using Study5.Game.Combat.Systems;
 
 using var game = new Game
 {
-    // --demo: the game plays itself. --alone, --training, --duel: opens in that mode. --no-hud: a clean picture.
+    // --demo: the game plays itself. --alone, --training, --duel, --crowd: opens in that mode. --no-hud: a clean picture.
     Demo = args.Contains("--demo"),
     ShowHud = !args.Contains("--no-hud"),
-    FirstMode = args.Contains("--alone") ? EncounterMode.Alone
+    FirstMode = args.Contains("--crowd") ? EncounterMode.Crowd
+        : args.Contains("--alone") ? EncounterMode.Alone
         : args.Contains("--training") ? EncounterMode.Training
         : args.Contains("--duel") ? EncounterMode.Duel
         : EncounterMode.Waves,
@@ -38,7 +39,7 @@ if (keysField != null)
 AgentTools.Attach(game, args, new()
 {
     ShowHud = true,
-    Notes = "Controls (also on screen; rebind in the menu):\nWASD / left stick - Move\nMouse / right stick - Look\nLeft mouse / X - Attack\nRight mouse / Y - Heavy (hold to charge)\nSpace / A - Dodge\nQ / LB - Block, or parry on time\nE / RB - Bolt\nF / B - Nova\nTab / RS click - Lock on\nT / D-pad up - Waves, training, duel\nR / View - Restart\n1-9 - Study toggles\nEsc / Menu - Controls menu",
+    Notes = "Controls (also on screen; rebind in the menu):\nWASD / left stick - Move\nMouse / right stick - Look\nLeft mouse / X - Attack\nRight mouse / Y - Heavy (hold to charge)\nSpace / A - Dodge\nQ / LB - Block, or parry on time\nE / RB - Bolt\nF / B - Nova\nTab / RS click - Lock on\nT / D-pad up - Waves, training, duel, crowd\nR / View - Restart\n1-9 - Study toggles\nEsc / Menu - Controls menu",
     CustomMetrics =
     [
         ("fighters", () => game.Fighters),

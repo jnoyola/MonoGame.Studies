@@ -12,6 +12,8 @@ public enum EncounterMode : byte
     Training,
     /// <summary>One raider and one brute who come back for more: for practising the parry and the dodge.</summary>
     Duel,
+    /// <summary>A large crowd all fighting at once, to measure.</summary>
+    Crowd,
     /// <summary>No one: the player's own moves, to look at. Only from the command line, so last: the mode key goes round those before it.</summary>
     Alone,
 }
@@ -21,6 +23,7 @@ public sealed class EncounterSystem(CombatStore store, FighterFactory factory, E
 {
     /// <summary>Seconds the fallen lie before they are taken away.</summary>
     public const float GoneAfter = 4.2f;
+    private const int CrowdSize = 48;
 
     private static readonly FighterDefinition[][] Waves =
     [
@@ -64,7 +67,9 @@ public sealed class EncounterSystem(CombatStore store, FighterFactory factory, E
         Wave = 0;
         _fighting = false;
         _pause = mode == EncounterMode.Waves ? 1.2f : 0f;
-        brains.Settings.MeleeTurns = mode == EncounterMode.Duel ? 1 : 2;
+        brains.Settings.MeleeTurns = mode switch { EncounterMode.Crowd => 6, EncounterMode.Duel => 1, _ => 2 };
+        brains.Settings.RangedTurns = mode == EncounterMode.Crowd ? 3 : 1;
+        brains.Settings.TurnGap = mode == EncounterMode.Crowd ? 0.2f : 0.55f;
     }
 
     public void Step(float dt)
@@ -114,6 +119,16 @@ public sealed class EncounterSystem(CombatStore store, FighterFactory factory, E
                 ++Wave;
                 brains.Settings.MeleeTurns = Wave < 2 ? 1 : Wave < 6 ? 2 : 3;
                 store.AddCue(new Cue { Kind = CueKind.WaveStart, Amount = Wave });
+                break;
+            case EncounterMode.Crowd:
+                for (int i = 0; i < CrowdSize; ++i)
+                {
+                    // An even scatter over a disc (Vogel's sunflower).
+                    var angle = i * 2.39996f;
+                    var radius = 4f + 9f * MathF.Sqrt((i + 0.5f) / CrowdSize);
+                    var position = new Vector3(MathF.Sin(angle) * radius, 0f, MathF.Cos(angle) * radius);
+                    factory.CreateEnemy(i % 8 == 0 ? Roster.Brute : i % 5 == 0 ? Roster.Hexer : Roster.Raider, position, angle + MathHelper.Pi);
+                }
                 break;
         }
     }

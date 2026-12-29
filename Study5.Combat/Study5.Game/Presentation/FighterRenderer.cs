@@ -163,6 +163,22 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
         device.RasterizerState = RasterizerState.CullCounterClockwise;
     }
 
+    /// <summary>
+    /// Draws a body in every pass at load, shrunk to nothing: the driver finishes a shader when it is first
+    /// drawn with, which otherwise falls on the frame the first fighter appears.
+    /// </summary>
+    public void Warm(LitEffect lit)
+    {
+        var bones = new Matrix[model.Bones.Length];
+        lit.Look(Vector3.One, Vector3.Zero, Vector4.Zero, 1f);
+        lit.Paint(skin, Vector3.Zero);
+        foreach (var pass in Enum.GetValues<LitPass>())
+        {
+            lit.ApplySkinned(Matrix.CreateScale(0f), bones, pass);
+            DrawModel();
+        }
+    }
+
     public void Draw(LitEffect lit, FighterVisual? hero, float heroFade)
     {
         device.SamplerStates[0] = SamplerState.AnisotropicClamp;

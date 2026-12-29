@@ -74,6 +74,7 @@ public sealed class Hud(PlayerControls controls, CombatStore store, EncounterSys
         {
             EncounterMode.Training => "Training",
             EncounterMode.Duel => "Duel",
+            EncounterMode.Crowd => "Crowd",
             EncounterMode.Alone => "",
             _ => _wave[Math.Min(encounter.Wave, _wave.Length - 1)],
         };

@@ -22,6 +22,7 @@ public static class CutBaker
 
     public static void Bake(FighterRig rig, FighterPoseSystem poses, Model model, FighterDefinition definition, params MoveDefinition[] moves)
     {
+        var visual = new FighterVisual(model);
         foreach (var move in moves)
         {
             var (from, to) = move.Finisher ? (move.BlowAt - 0.12f, move.BlowAt + 0.03f) : (move.ActiveStart, move.ActiveEnd);
@@ -34,7 +35,7 @@ public static class CutBaker
             for (int i = 0; i < count; ++i)
             {
                 keys[i] = WeaponPath.Sample(move.Keys, in move.Keys[0].Pose, At(i));
-                var visual = new FighterVisual(model, definition);
+                visual.Reset(definition);
                 // A long frame, so that everything that eases has arrived.
                 var view = new FighterView { Pose = keys[i], Kind = ActionKind.Attack, Move = move, Time = At(i), ClipTime = At(i), Alert = true, Dt = 1f };
                 poses.Update(visual, in view, 0f);

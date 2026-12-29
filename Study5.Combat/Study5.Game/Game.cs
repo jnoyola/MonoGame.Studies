@@ -118,6 +118,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         var model = Content.Load<Model>("Models/duelist");
         var animations = Content.Load<AnimationSet>("Models/duelist_anims");
         var locomotion = new LocomotionSettings();
+        var visuals = new VisualPool(model, 64);
         var rig = new FighterRig(model, animations, locomotion);
         ClipBaker.Bake(rig, model, animations, MoveLibrary.Slash, MoveLibrary.Backhand, MoveLibrary.Overhead, MoveLibrary.CastBolt,
             MoveLibrary.Nova, MoveLibrary.BruteSlam, MoveLibrary.HexBolt);
@@ -125,7 +126,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         CutBaker.Bake(rig, _poses, model, Roster.Hero, MoveLibrary.Slash, MoveLibrary.Backhand, MoveLibrary.Whirl, MoveLibrary.Finisher);
         CutBaker.Bake(rig, _poses, model, Roster.Raider, MoveLibrary.RaiderChop, MoveLibrary.RaiderSweep);
 
-        _factory = new FighterFactory(_store, model);
+        _factory = new FighterFactory(_store, visuals);
         _clock = new ClockSystem(_store);
         _brains = new EnemyBrainSystem(_store);
         _lockOn = new LockOnSystem(_store);
@@ -146,12 +147,14 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _post = new PostProcess(GraphicsDevice, Content);
         _lit = new LitEffect(Content, Sun, Night);
 
-        _batch = new SpriteBatch(GraphicsDevice);
+        _batch = new SpriteBatch(GraphicsDevice, 2048);   // room for a crowd's numbers and bars, so it never grows mid-fight
         _font = Content.Load<SpriteFont>("Fonts/Tahoma_14");
         _large = Content.Load<SpriteFont>("Fonts/Tahoma_Bold_36");
         _white = new Texture2D(GraphicsDevice, 1, 1);
         _white.SetData(new[] { Color.White });   // the array overload: DesktopGL 3.8.6.1 lacks the span one the reference assembly offers
 
+        _factory.Warm(60);
+        _fighters.Warm(_lit);
         ApplyToggles();
         Restart(FirstMode);
     }

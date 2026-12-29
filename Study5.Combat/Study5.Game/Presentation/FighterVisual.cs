@@ -5,7 +5,7 @@ using Study5.Game.Combat;
 
 namespace Study5.Game.Presentation;
 
-/// <summary>A fighter entity's drawn self.</summary>
+/// <summary>A fighter entity's drawn self, from <see cref="VisualPool"/>.</summary>
 public struct Visual
 {
     public FighterVisual Data;
@@ -29,11 +29,11 @@ public struct ArmSwing
 
 /// <summary>
 /// Everything a fighter's drawing keeps between frames: its animation, pose, feet, the wobble of the last
-/// hit, its ragdoll and weapon trail. Nothing here feeds back into the fight.
+/// hit, its ragdoll and weapon trail. Nothing here feeds back into the fight. Pooled, as it holds arrays.
 /// </summary>
-public sealed class FighterVisual(Model model, FighterDefinition definition)
+public sealed class FighterVisual(Model model)
 {
-    public readonly FighterDefinition Definition = definition;
+    public FighterDefinition Definition = Roster.Hero;
     public readonly SkeletonPose Pose = new(model);
     public AnimationState Animation;
     public bool Running;
@@ -83,6 +83,20 @@ public sealed class FighterVisual(Model model, FighterDefinition definition)
     public Matrix World, Weapon;
     public Vector3 RenderPosition;
 
+    public void Reset(FighterDefinition definition)
+    {
+        Definition = definition;
+        Animation = default;
+        Running = FeetPlaced = Fallen = Backpedals = false;
+        PoseWeight = FootWeight = HipYaw = Twist = TwistVelocity = Shudder = Flash = Age = 0f;
+        ClipWeight = Loose = RollYaw = Slant = CarryRun = Hang = Turned = Turning = 0f;
+        LeftSwing = RightSwing = default;
+        RollTime = -1f;
+        Lean = LeanVelocity = ReelDirection = Vector3.Zero;
+        Fade = 1f;
+        Trail.Clear();
+    }
+
     /// <summary>Strikes the spring: tips the trunk along a direction in the world, for a fighter facing a way.</summary>
     public void Strike(Vector3 direction, float strength, float yaw, float side)
     {
@@ -90,4 +104,27 @@ public sealed class FighterVisual(Model model, FighterDefinition definition)
         LeanVelocity += new Vector3(local.X, 0f, local.Z) * strength;
         TwistVelocity += side * strength * 0.7f;
     }
+}
+
+/// <summary>Visuals made at load and handed out as fighters come and go.</summary>
+public sealed class VisualPool(Model model, int count)
+{
+    private readonly Stack<FighterVisual> _free = Fill(model, count);
+
+    private static Stack<FighterVisual> Fill(Model model, int count)
+    {
+        var stack = new Stack<FighterVisual>(CombatStore.MaxFighters);
+        for (int i = 0; i < count; ++i)
+            stack.Push(new FighterVisual(model));
+        return stack;
+    }
+
+    public FighterVisual Take(FighterDefinition definition)
+    {
+        var visual = _free.Count > 0 ? _free.Pop() : new FighterVisual(model);
+        visual.Reset(definition);
+        return visual;
+    }
+
+    public void Return(FighterVisual visual) => _free.Push(visual);
 }

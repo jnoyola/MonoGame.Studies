@@ -13,7 +13,12 @@ public enum Sound : byte { Swing, HeavySwing, Hit, HeavyHit, Block, Parry, Kill,
 public sealed class SoundBank : IDisposable
 {
     private const int Rate = 44100;
+    /// <summary>How many of one sound can ring at once; the oldest gives way.</summary>
+    private const int Voices = 4;
     private readonly SoundEffect?[] _sounds = new SoundEffect?[Enum.GetValues<Sound>().Length];
+    // Made once: SoundEffect.Play allocates a little every time.
+    private readonly SoundEffectInstance?[] _voices = new SoundEffectInstance?[Enum.GetValues<Sound>().Length * Voices];
+    private readonly int[] _nextVoice = new int[Enum.GetValues<Sound>().Length];
     private readonly float[] _lastPlayed = new float[Enum.GetValues<Sound>().Length];
     private XorShiftRandom _random = new(5);
     private float _time;
@@ -59,13 +64,18 @@ public sealed class SoundBank : IDisposable
     {
         var index = (int)sound;
         // Several victims of one swing sound once, not stacked into a crack.
-        if (!Enabled || _sounds[index] is not { } effect || _time - _lastPlayed[index] < 0.035f)
+        if (!Enabled || _voices[index * Voices + _nextVoice[index]] is not { } voice || _time - _lastPlayed[index] < 0.035f)
             return;
         _lastPlayed[index] = _time;
         var seen = Vector3.Transform(at, view);
         var pan = MathHelper.Clamp(seen.X / 12f, -0.8f, 0.8f);
         var near = 1f / (1f + MathF.Max(0f, Vector3.Distance(at, ear) - 5f) * 0.09f);
-        effect.Play(MathHelper.Clamp(volume * near * 0.7f, 0f, 1f), MathHelper.Clamp(pitch + (_random.NextSingle() - 0.5f) * 0.22f, -1f, 1f), pan);
+        _nextVoice[index] = (_nextVoice[index] + 1) % Voices;
+        voice.Stop();
+        voice.Volume = MathHelper.Clamp(volume * near * 0.7f, 0f, 1f);
+        voice.Pitch = MathHelper.Clamp(pitch + (_random.NextSingle() - 0.5f) * 0.22f, -1f, 1f);
+        voice.Pan = pan;
+        voice.Play();
     }
 
     // ------------------------------------------------------------ Synthesis
@@ -94,7 +104,10 @@ public sealed class SoundBank : IDisposable
             bytes[i * 2] = (byte)value;
             bytes[i * 2 + 1] = (byte)(value >> 8);
         }
-        _sounds[(int)sound] = new SoundEffect(bytes, Rate, AudioChannels.Mono);
+        var effect = new SoundEffect(bytes, Rate, AudioChannels.Mono);
+        _sounds[(int)sound] = effect;
+        for (int i = 0; i < Voices; ++i)
+            _voices[(int)sound * Voices + i] = effect.CreateInstance();
     }
 
     /// <summary>A state variable filter's band output (Chamberlin). One per sound, with <see cref="Low"/> kept apart.</summary>
@@ -126,6 +139,8 @@ public sealed class SoundBank : IDisposable
 
     public void Dispose()
     {
+        foreach (var voice in _voices)
+            voice?.Dispose();
         foreach (var sound in _sounds)
             sound?.Dispose();
     }
