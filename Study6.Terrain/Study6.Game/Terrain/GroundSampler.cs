@@ -1,5 +1,15 @@
 namespace Study6.Game.Terrain;
 
+/// <summary>What is at a point on the ground.</summary>
+public struct GroundSample
+{
+    public float Height;
+    /// <summary>Height of the water surface, or <see cref="TerrainBlock.Dry"/>.</summary>
+    public float Water;
+
+    public readonly float Depth => MathF.Max(0f, Water - Height);
+}
+
 /// <summary>
 /// The ground at any point, on the very triangles of the finest mesh: in tiles built when first asked about
 /// and dropped when unused, whether or not the renderer has that ground loaded. Game thread only.
@@ -14,6 +24,7 @@ public sealed class GroundSampler(TerrainWorld world)
     {
         public int X, Z;
         public readonly float[] Height = new float[Vertices * Vertices];
+        public readonly float[] Water = new float[Vertices * Vertices];
         public long Used;
     }
 
@@ -54,9 +65,10 @@ public sealed class GroundSampler(TerrainWorld world)
     {
         world.Build(_block, tile.X * Cells * _spacing, tile.Z * Cells * _spacing, _spacing, Vertices);
         Array.Copy(_block.Height, tile.Height, tile.Height.Length);
+        Array.Copy(_block.Water, tile.Water, tile.Water.Length);
     }
 
-    public float HeightAt(float x, float z)
+    public GroundSample Sample(float x, float z)
     {
         float gx = x / _spacing, gz = z / _spacing;
         int cx = (int)MathF.Floor(gx), cz = (int)MathF.Floor(gz);
@@ -78,6 +90,11 @@ public sealed class GroundSampler(TerrainWorld world)
             slopeX = d - c;
             slopeZ = c - a;
         }
-        return a + slopeX * fx + slopeZ * fz;
+        var near = i + (fx > 0.5f ? 1 : 0) + (fz > 0.5f ? Vertices : 0);
+        return new GroundSample
+        {
+            Height = a + slopeX * fx + slopeZ * fz,
+            Water = tile.Water[near],
+        };
     }
 }

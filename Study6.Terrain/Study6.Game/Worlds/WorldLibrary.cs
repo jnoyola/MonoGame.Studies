@@ -17,6 +17,7 @@ public static class WorldLibrary
     public static readonly WorldRecipe Highlands = new()
     {
         Name = "Highlands",
+        Sea = SeaState.Breezy,
         Seed = 7,
         PeakHeight = 560f,
         LandScale = 1700f,
@@ -76,6 +77,8 @@ public static class WorldLibrary
         ],
         SkyTop = Rgb(0x2f86dc),
         SkyHorizon = Rgb(0xb8e2f2),
+        WaterShallow = Rgb(0x55d6c8),
+        WaterDeep = Rgb(0x11639c),
         Hour = 10.5f,
         CloudCover = 0.5f,
     };
@@ -84,6 +87,7 @@ public static class WorldLibrary
     public static readonly WorldRecipe Canyon = new()
     {
         Name = "Canyon",
+        Sea = SeaState.Still,
         Seed = 41,
         PeakHeight = 270f,
         LandScale = 1300f,
@@ -112,6 +116,8 @@ public static class WorldLibrary
         SkyTop = Rgb(0x3f7cc0),
         SkyHorizon = Rgb(0xe6d2b8),
         Sun = Rgb(0xffeacc),
+        WaterShallow = Rgb(0x6aa890),
+        WaterDeep = Rgb(0x1f5a60),
         Hour = 16.2f,
         CloudCover = 0.2f,
         Visibility = 6500f,
@@ -121,6 +127,7 @@ public static class WorldLibrary
     public static readonly WorldRecipe Tundra = new()
     {
         Name = "Tundra",
+        Sea = SeaState.Rough,
         Seed = 58,
         PeakHeight = 380f,
         LandScale = 1400f,
@@ -145,6 +152,8 @@ public static class WorldLibrary
         SkyTop = Rgb(0x5a86bc),
         SkyHorizon = Rgb(0xd4dfea),
         Sun = Rgb(0xffeedc),
+        WaterShallow = Rgb(0x6fa8b4),
+        WaterDeep = Rgb(0x1a3e58),
         Hour = 14.6f,
         CloudCover = 0.55f,
         Visibility = 3400f,

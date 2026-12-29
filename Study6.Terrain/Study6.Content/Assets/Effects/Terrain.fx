@@ -23,13 +23,16 @@ float4 Shine[2];
 float4 Texturing;           // tone contrast, relief of light, sharpness of blends, large-scale variation
 float4 Strata;              // layered rock: amount, one over the layers' height; contour lines: amount, spacing
 float3 StrataColor;
+float3 WaterTint;
+float WetReach;             // how far above the water the wash wets the ground
+float WaterPaint;           // 1 paints water into the ground, on nodes too coarse to hold a river's mesh
 
 struct TerrainOutput
 {
     float4 Position : SV_Position;
     float3 Rel : TEXCOORD0;
     float4 Grid : TEXCOORD1;        // node uv, morph, world height
-    float2 World : TEXCOORD2;
+    float3 World : TEXCOORD2;       // xz, and how far under water
 };
 
 TerrainOutput VSTerrain(NodeInput vin)
@@ -40,7 +43,7 @@ TerrainOutput VSTerrain(NodeInput vin)
     vout.Position = mul(float4(rel, 1), ViewProjection);
     vout.Rel = rel;
     vout.Grid = float4(vin.Grid.xz, morph, rel.y + Eye.y);
-    vout.World = rel.xz + Eye.xz;
+    vout.World = float3(rel.xz + Eye.xz, vin.Heights.z - vout.Grid.w);
     return vout;
 }
 
@@ -158,14 +161,22 @@ float4 ShadeTerrain(TerrainOutput pin, float4 shape)
     float4 b = tex2D(WeightMapBSampler, uv);
     float3 n = UnpackNormal(shape.xy);
 
-    Ground ground = Blend(a, b, n, pin.World, pin.Grid.w);
+    Ground ground = Blend(a, b, n, pin.World.xy, pin.Grid.w);
 
     float near = saturate(1.35 - length(pin.Rel) * 0.004);
     float2 lean = ground.Tilt * Texturing.y * near;
     n = normalize(float3(n.x + lean.x, n.y, n.z + lean.y));
 
     float3 albedo = ground.Color;
+    float depth = shape.a * shape.a * 40.0;
+    // Wet as far up as the wash reaches, and below.
+    float wet = smoothstep(-WetReach, -0.01, pin.World.z + (Variation(pin.World.xy * 9.0) - 0.5) * 0.1);
+    albedo *= 1.0 - 0.42 * wet;
     float3 color = Light(albedo, n, shape.b, ground.Shine, pin.Rel);
+    float painted = WaterPaint * saturate(depth * 1.5);
+    float3 mirror = SkyColor(reflect(normalize(pin.Rel), float3(0, 1, 0)));
+    color = lerp(color, WaterTint * (SunColor * 0.35 + SkyAmbient) * 0.7 + mirror * 0.35, painted);
+
     color = Marks(color, pin.Rel, pin.Grid.w);
     return ToScene(color, pin.Rel);
 }
@@ -199,7 +210,7 @@ float4 PSFacets(TerrainOutput pin) : SV_Target0
     // The strongest surfaces win, so borders follow the triangles.
     a = pow(a, 3.0);
     b = pow(b, 3.0);
-    float2 world = pin.World + (middle - cell) * NodeFrame.z / 64.0;
+    float2 world = pin.World.xy + (middle - cell) * NodeFrame.z / 64.0;
     float tone = saturate(0.5 + (frac(sin(dot(floor(world * 2.0), float2(12.9898, 78.233))) * 43758.5) - 0.5) * 0.35
         + (tex2Dlod(NoiseMapSampler, float4(world / 210.0, 0, 0)).g - 0.5) * Texturing.w);
     float3 color = 0;
@@ -209,8 +220,10 @@ float4 PSFacets(TerrainOutput pin) : SV_Target0
     color += lerp(lerp(LowColors[5], HighColors[5], tone), StrataColor,
         Strata.x * step(0.5, tex2Dlod(NoiseMapSampler, float4(pin.Grid.w * Strata.y, 0.37, 0, 0)).a)) * b.y;
     total += b.y;
-    float3 albedo = color / total;
+    float depth = shape.a * shape.a * 40.0;
+    float3 albedo = color / total * (1.0 - 0.4 * saturate(depth * 2.0));
     float3 lit = Light(albedo, n, lerp(1.0, shape.b, 0.6), 0, pin.Rel);
+    lit = lerp(lit, WaterTint * (SunColor * 0.35 + SkyAmbient), WaterPaint * saturate(depth * 1.5));
     return ToScene(Marks(lit, pin.Rel, pin.Grid.w), pin.Rel);
 }
 
@@ -228,7 +241,7 @@ float4 PSLevels(TerrainOutput pin) : SV_Target0
     color *= lerp(0.7, 1.0, saturate(min(edge.x, edge.y)));
     color = lerp(color, 1.0, pin.Grid.z * 0.35);
     color *= saturate(min(border.x, border.y) * 0.5);
-    return float4(color * color, 1);
+    return float4(color * color, length(pin.Rel));
 }
 
 ShadowOutput VSShadow(NodeInput vin)

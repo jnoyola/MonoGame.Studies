@@ -97,15 +97,23 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _started = true;
         if (_options.Hour is { } hour)
             _scene.Hour = hour;
+        if (_options.Sea is { } sea)
+            SetSea(SeaState.All[Math.Clamp(sea, 0, SeaState.All.Length - 1)], now: true);
         if (_options.Eye is { } eye)
             Place(eye, MathHelper.ToRadians(_options.Yaw), MathHelper.ToRadians(_options.Pitch));
     }
 
     /// <param name="eye">Y is above the ground, or the sea.</param>
     private void Place(Vector3 eye, float yaw, float pitch)
-        => _flight.Place(eye + Vector3.Up * MathF.Max(_scene.Ground.HeightAt(eye.X, eye.Z), WorldRecipe.SeaLevel), yaw, pitch);
+        => _flight.Place(eye + Vector3.Up * MathF.Max(_scene.Ground.Sample(eye.X, eye.Z).Height, WorldRecipe.SeaLevel), yaw, pitch);
 
-    private void Entitle() => _title = $"{_scene.World.Recipe.Name}, {_scene.Style.Name.ToLowerInvariant()}";
+    private void SetSea(SeaState state, bool now)
+    {
+        _scene.SetSea(state, now);
+        Entitle();
+    }
+
+    private void Entitle() => _title = $"{_scene.World.Recipe.Name}, {_scene.Style.Name.ToLowerInvariant()}, {_scene.Sea.State.Name.ToLowerInvariant()}";
 
     protected override void Update(GameTime gameTime)
     {
@@ -125,6 +133,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             if (!_scene.IsLoading || _options.Wait)
             {
                 Fly(dt);
+                _scene.UpdateSpray(_flight.Eye, dt);
             }
             UpdateStatus();
         }
@@ -158,6 +167,8 @@ public sealed class Game : Microsoft.Xna.Framework.Game
             _scene.Hour -= dt * 1.8f;
         _scene.Hour = (_scene.Hour + 24f) % 24f;
 
+        if (s.Pressed[_controls.Sea])
+            SetSea(SeaState.All[(Array.IndexOf(SeaState.All, _scene.Sea.State) + 1) % SeaState.All.Length], now: false);
         if (!_scene.IsBuilding && (s.Pressed[_controls.World] || s.Pressed[_controls.Style]))
         {
             if (s.Pressed[_controls.World])
@@ -177,6 +188,7 @@ public sealed class Game : Microsoft.Xna.Framework.Game
         _scene.Renderer.ShowLevels = _toggles[StudyToggle.Levels];
         _scene.Landscape.Frozen = _toggles[StudyToggle.Freeze];
         _scene.ShowShadows = _toggles[StudyToggle.Shadows];
+        _scene.ShowWater = _toggles[StudyToggle.Water];
     }
 
     private void UpdateStatus()

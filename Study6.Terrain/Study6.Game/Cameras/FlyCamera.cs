@@ -28,7 +28,7 @@ public sealed class FlyCamera(TerrainScene scene)
         var forward = Forward;
         var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.Up));
         var eye = Eye + (forward * move.Z + right * move.X + Vector3.Up * move.Y) * (fast ? FastSpeed : Speed) * dt;
-        eye.Y = MathF.Max(eye.Y, scene.Ground.HeightAt(eye.X, eye.Z) + 0.4f);
+        eye.Y = MathF.Max(eye.Y, scene.Ground.Sample(eye.X, eye.Z).Height + 0.4f);
         Eye = eye;
         LookAlong(forward);
     }

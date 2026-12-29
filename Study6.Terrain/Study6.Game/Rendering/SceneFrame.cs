@@ -12,9 +12,12 @@ public sealed class SceneFrame
     public Vector3 Eye, Forward;
     /// <summary>View without the eye's translation, times projection.</summary>
     public Matrix ViewProjection;
+    public Matrix Projection;
     public readonly BoundingFrustum Frustum = new(Matrix.Identity);
     public float Time;
     public Vector2 Viewport;
+    /// <summary>Distance of the near plane.</summary>
+    public float Near;
     public Atmosphere Air;
     public VisualStyle Style = VisualStyle.Natural;
     public float Visibility = 5000f, Clouds = 0.4f;
@@ -31,6 +34,8 @@ public sealed class SceneFrame
         Eye = eye;
         view.Translation = Vector3.Zero;
         ViewProjection = view * projection;
+        Projection = projection;
+        Near = projection.M43 / projection.M33;
         Forward = new Vector3(-view.M13, -view.M23, -view.M33);
         Frustum.Matrix = ViewProjection;
         Viewport = new Vector2(viewport.Width, viewport.Height);

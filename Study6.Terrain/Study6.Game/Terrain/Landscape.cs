@@ -37,7 +37,7 @@ public sealed class Landscape : IDisposable
 
     /// <summary>The mesh every node is drawn with: its grid, and the skirt that hides hairline gaps.</summary>
     public readonly IndexBuffer Indices;
-    /// <summary>Triangles of the grid alone, first in <see cref="Indices"/>, for shadow maps.</summary>
+    /// <summary>Triangles of the grid alone, first in <see cref="Indices"/>, for water and shadow maps.</summary>
     public const int GridTriangles = NodeLayout.Quads * NodeLayout.Quads * 2;
     public readonly int Triangles;
 
@@ -45,6 +45,7 @@ public sealed class Landscape : IDisposable
     public readonly List<TerrainNode> Active = [];
     /// <summary>Metres across the whole quadtree, centred on the world.</summary>
     public float Size => _root.Size;
+    public VertexBufferBinding GridStream => new(_grid);
     public int ResidentNodes => _resident.Count;
     public int NodesInFlight => _building.Count;
     /// <summary>Every node the camera needs is in place.</summary>
@@ -226,6 +227,8 @@ public sealed class Landscape : IDisposable
             node.Building = false;
             node.MinHeight = build.MinHeight;
             node.MaxHeight = build.MaxHeight;
+            node.WaterLevel = build.WaterLevel;
+            node.HasWater = build.HasWater;
             ++uploads;
             build.Node = null;
             _freeBuilds.Push(build);

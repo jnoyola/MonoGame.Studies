@@ -52,7 +52,7 @@ public sealed class Hud(PlayerControls controls)
     private string Prompts()
     {
         var s = controls.Store;
-        int[] actions = [controls.Move, controls.Up, controls.Down, controls.Fast, controls.World, controls.Style,
+        int[] actions = [controls.Move, controls.Up, controls.Down, controls.Fast, controls.World, controls.Style, controls.Sea,
             controls.Earlier, controls.Later, controls.Quit];
         var parts = new List<string>();
         foreach (var action in actions)

@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
+using Study6.Game.Interaction;
 using Study6.Game.Rendering;
 using Study6.Game.Terrain;
 using Study6.Game.Threading;
@@ -17,9 +18,13 @@ public sealed class TerrainScene : IDisposable
     private readonly JobQueue _jobs = new();
     private readonly Effect _mapWrite;
     private readonly SceneEffect _sky;
+    private readonly SceneEffect _puffEffect;
+    private readonly Puffs _puffs;
+    private readonly SeaSpray _spray;
     private readonly VertexBuffer _screen;
     private readonly SceneTargets _targets;
     private readonly LensRenderer _lens;
+    private readonly WaterlineFinder _waterline;
     private readonly Dictionary<WorldRecipe, WorldBuilder.Result> _built = [];
     private Task<WorldBuilder.Result>? _building;
     private WorldRecipe? _nextRecipe;
@@ -29,12 +34,16 @@ public sealed class TerrainScene : IDisposable
     public readonly LandscapeRenderer Renderer;
     public readonly SunShadows Shadows;
     public readonly SceneFrame Frame = new();
+    public readonly Sea Sea = new();
 
     // The open world.
     public TerrainWorld World { get; private set; } = null!;
     public VisualStyle Style { get; private set; } = VisualStyle.Natural;
     public Landscape Landscape { get; private set; } = null!;
     public GroundSampler Ground { get; private set; } = null!;
+
+    /// <summary>The water the camera is at or under, as of <see cref="Prepare"/>.</summary>
+    public CameraWater CameraWater { get; private set; }
 
     public bool IsOpen => World is not null;
     public bool IsBuilding => _building is not null;
@@ -45,13 +54,16 @@ public sealed class TerrainScene : IDisposable
     public float Hour = 10f;
 
     // For comparing.
-    public bool ShowShadows = true;
+    public bool ShowShadows = true, ShowWater = true;
 
     public TerrainScene(GraphicsDevice device, ContentManager content)
     {
         _device = device;
         _mapWrite = content.Load<Effect>("Effects/MapWrite");
         _sky = new SceneEffect(content.Load<Effect>("Effects/Sky"));
+        _puffEffect = new SceneEffect(content.Load<Effect>("Effects/Puffs"));
+        _puffs = new Puffs(device);
+        _spray = new SeaSpray(_puffs);
         Renderer = new LandscapeRenderer(device, content);
         Frame.NoiseMap = SurfacePatterns.NoiseMap(device);
         _screen = new VertexBuffer(device, VertexPosition.VertexDeclaration, 3, BufferUsage.WriteOnly);
@@ -59,6 +71,7 @@ public sealed class TerrainScene : IDisposable
         _targets = new SceneTargets(device);
         _lens = new LensRenderer(device, content, _screen);
         Shadows = new SunShadows(device);
+        _waterline = new WaterlineFinder(this);
     }
 
     /// <summary>Starts opening a world in a style: simulated in the background the first time. See <see cref="TryFinishOpening"/>.</summary>
@@ -93,8 +106,32 @@ public sealed class TerrainScene : IDisposable
         }
         if (changed)
             Hour = recipe.Hour;
+        SetSea(changed ? recipe.Sea : Sea.State, now: true);
         Renderer.Dress(recipe, Style);
+        Renderer.DressWater(_lens.Effect, recipe, Style);
         return changed;
+    }
+
+    /// <summary>Changes the sea, over a few seconds.</summary>
+    public void SetSea(SeaState state, bool now = false) => Sea.Set(state, Style.MeshSpacing, World.Recipe.WorldSize, now);
+
+    /// <summary>Height of the water's surface over a place at this moment, with its waves.</summary>
+    public float WaterHeight(float x, float z, in GroundSample ground, out Vector2 lean)
+    {
+        lean = default;
+        if (ground.Depth <= 0f)
+            return ground.Water;
+        var sea = Sea.At(x, z, ground.Depth, ground.Water, World.Map.CoastAt(x, z));
+        lean = sea.Lean;
+        return ground.Water + sea.Height;
+    }
+
+    /// <summary>Spray where the sea breaks near the camera.</summary>
+    public void UpdateSpray(Vector3 eye, float dt)
+    {
+        if (!IsBuilding && ShowWater)
+            _spray.Update(this, eye);
+        _puffs.Update(dt);
     }
 
     /// <summary>
@@ -110,9 +147,13 @@ public sealed class TerrainScene : IDisposable
         Frame.Visibility = World.Recipe.Visibility;
         Frame.Clouds = World.Recipe.CloudCover;
 
+        Sea.Update(dt);
+        Renderer.WaveReach = Sea.Highest;
+        Renderer.Wash = 0.1f + MathF.Min(Sea.Breakers, 3.4f) * 0.22f;
         Landscape.Update(eye, wait);
         if (IsLoading && Landscape.Settled)
             Landscape.Hurry = IsLoading = false;
+        CameraWater = ShowWater ? _waterline.Find(eye, dt) : default;
 
         Shadows.Update(Frame, World.Map, wait);
         Shadows.Begin();
@@ -140,7 +181,14 @@ public sealed class TerrainScene : IDisposable
         _device.SetVertexBuffer(_screen);
         _sky.Effect.CurrentTechnique.Passes[0].Apply();
         _device.DrawPrimitives(PrimitiveType.TriangleList, 0, 1);
-        _lens.Draw(_targets, _targets.Scene, Frame);
+        var watered = ShowWater && Renderer.SeesWater(Landscape, Frame);
+        if (watered)
+        {
+            _lens.BeginWater(_targets, Frame);
+            Renderer.DrawWater(Landscape, Frame, _targets.Scene, Sea, CameraWater.Near);
+        }
+        _puffs.Draw(_puffEffect, Frame, watered ? _targets.Scene : null);
+        _lens.Draw(_targets, watered ? _targets.Watered : _targets.Scene, Frame, CameraWater);
     }
 
     public void Dispose()
@@ -149,6 +197,7 @@ public sealed class TerrainScene : IDisposable
         _jobs.Dispose();
         Renderer.Dispose();
         Shadows.Dispose();
+        _puffs.Dispose();
         _targets.Dispose();
         _screen.Dispose();
         Frame.NoiseMap?.Dispose();

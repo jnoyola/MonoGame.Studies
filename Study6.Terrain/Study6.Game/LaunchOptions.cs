@@ -9,6 +9,8 @@ public sealed class LaunchOptions
 {
     public int World;
     public int? Style;
+    /// <summary>Which of <see cref="SeaState.All"/>, instead of the world's own.</summary>
+    public int? Sea;
     public float? Hour;
     /// <summary>Start from this place, looking this way (degrees); Y is above the ground.</summary>
     public Vector3? Eye;
@@ -32,6 +34,7 @@ public sealed class LaunchOptions
                 case "--world": options.World = (int)Next(); break;
                 case "--style": options.Style = (int)Next(); break;
                 case "--hour": options.Hour = Next(); break;
+                case "--sea": options.Sea = (int)Next(); break;
                 case "--eye":
                     var p = args[++i].Split(',');
                     options.Eye = new Vector3(float.Parse(p[0], CultureInfo.InvariantCulture),

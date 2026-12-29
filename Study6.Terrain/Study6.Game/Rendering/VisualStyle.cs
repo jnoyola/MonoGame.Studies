@@ -42,6 +42,10 @@ public sealed record VisualStyle
     /// <summary>Haze, against the world's own.</summary>
     public float Haze = 1f;
 
+    // Water.
+    /// <summary>Metres of water one can see through; wave height; foam; steps of colour (0 smooth).</summary>
+    public float WaterClarity = 5f, Waves = 1f, Foam = 0.8f, WaterSteps;
+
     /// <summary>Pulls every colour of the world toward one, for a limited palette.</summary>
     public Color Paper = Color.White;
     public float PaperAmount;
@@ -79,6 +83,10 @@ public sealed record VisualStyle
         ShadowTint = new Color(120, 150, 235),
         ShadowTintAmount = 0.6f,
         Haze = 0.9f,
+        WaterClarity = 4.5f,
+        Waves = 0.55f,
+        Foam = 1f,
+        WaterSteps = 4f,
     };
 
     /// <summary>Flat triangles in clean colour, after Study 1's characters.</summary>
@@ -97,6 +105,10 @@ public sealed record VisualStyle
         ShadowTint = new Color(130, 140, 210),
         ShadowTintAmount = 0.35f,
         Haze = 0.85f,
+        WaterClarity = 5f,
+        Waves = 0.8f,
+        Foam = 0.9f,
+        WaterSteps = 3f,
     };
 
     /// <summary>A hand-coloured map: paper tones, hard light and contour lines.</summary>
@@ -123,6 +135,10 @@ public sealed record VisualStyle
         Haze = 0.55f,
         Paper = new Color(250, 232, 196),
         PaperAmount = 0.5f,
+        WaterClarity = 3f,
+        Waves = 0.25f,
+        Foam = 1f,
+        WaterSteps = 2f,
     };
 
     public static readonly VisualStyle[] All = [Natural, Painted, LowPoly, Inked];

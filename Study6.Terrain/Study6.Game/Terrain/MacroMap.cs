@@ -21,6 +21,9 @@ public sealed class MacroMap(int resolution, float worldSize)
     /// <summary>1 in and around lakes, 0 away from them: where fine detail must leave the shore as it was simulated.</summary>
     public readonly float[] Shore = new float[resolution * resolution];
 
+    /// <summary>Metres to the nearest coast of the sea, positive over the sea and negative over land; to about 300.</summary>
+    public readonly float[] Coast = new float[resolution * resolution];
+
     public float Half => WorldSize * 0.5f;
 
     public static MacroMap FromHeights(float[] heights, int resolution, float worldSize)
@@ -97,6 +100,52 @@ public sealed class MacroMap(int resolution, float worldSize)
             }
             distance[i] = best;
         }
+    }
+
+    /// <summary>Fills <see cref="Coast"/> from the heights.</summary>
+    public void ComputeCoast()
+    {
+        var n = Resolution;
+        const float far = 300f;
+        var distance = new float[n * n];
+        for (int z = 0; z < n; ++z)
+        {
+            for (int x = 0; x < n; ++x)
+            {
+                var i = z * n + x;
+                var sea = Height[i] < 0f;
+                var beside = (x > 0 && Height[i - 1] < 0f != sea) || (x < n - 1 && Height[i + 1] < 0f != sea)
+                    || (z > 0 && Height[i - n] < 0f != sea) || (z < n - 1 && Height[i + n] < 0f != sea);
+                // The coast lies between these cells: the slope says where.
+                distance[i] = beside ? MathF.Min(MathF.Abs(Height[i]) / MathF.Max(Slope[i], 0.02f), Cell) : far;
+            }
+        }
+        Spread(distance, Cell);
+        for (int i = 0; i < distance.Length; ++i)
+            distance[i] = MathF.Min(distance[i], far) * (Height[i] < 0f ? 1f : -1f);
+        // Rounded a little, so that waves bend round a cape instead of folding at it.
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            for (int z = 0; z < n; ++z)
+            {
+                for (int x = 0; x < n; ++x)
+                {
+                    int l = Math.Max(x - 1, 0), r = Math.Min(x + 1, n - 1), u = Math.Max(z - 1, 0) * n, d = Math.Min(z + 1, n - 1) * n, m = z * n;
+                    Coast[m + x] = (distance[u + l] + distance[u + r] + distance[d + l] + distance[d + r]
+                        + 2f * (distance[u + x] + distance[d + x] + distance[m + l] + distance[m + r]) + 4f * distance[m + x]) / 16f;
+                }
+            }
+            Array.Copy(Coast, distance, Coast.Length);
+        }
+    }
+
+    /// <summary>Distance to the coast, and the direction away from it.</summary>
+    public Vector3 CoastAt(float x, float z)
+    {
+        var dx = Bilinear(Coast, x + Cell, z) - Bilinear(Coast, x - Cell, z);
+        var dz = Bilinear(Coast, x, z + Cell) - Bilinear(Coast, x, z - Cell);
+        var length = MathF.Max(MathF.Sqrt(dx * dx + dz * dz), 1e-3f);
+        return new Vector3(Bilinear(Coast, x, z), dx / length, dz / length);
     }
 
     /// <summary>World position to grid coordinates; cell centres are samples.</summary>

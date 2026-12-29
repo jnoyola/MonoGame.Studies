@@ -43,7 +43,7 @@ float4 PSSky(SkyOutput pin) : SV_Target0
     float2 random = frac(sin(float2(dot(cell, float2(127.1, 311.7)), dot(cell, float2(269.5, 183.3)))) * 43758.5);
     float spark = saturate(1.0 - length(frac(star) - random * 0.8 - 0.1) * 11.0) * step(0.72, random.x);
     color += night * spark * (1.0 - cloud) * saturate(direction.y * 4.0) * random.y;
-    return float4(min(color, 16.0), 1);
+    return float4(min(color, 16.0), 60000.0);
 }
 
 TECHNIQUE(Sky, VSSky, PSSky)

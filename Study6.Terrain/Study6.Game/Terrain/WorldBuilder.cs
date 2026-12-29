@@ -28,6 +28,7 @@ public static class WorldBuilder
         erosion.Route(map.Height, WorldRecipe.SeaLevel);
         FillHollows(map, erosion);
         map.ComputeShore();
+        map.ComputeCoast();
         for (int i = 0; i < map.Flow.Length; ++i)
         {
             // From a hectare or so (damp) up to a tenth of the map (a river).

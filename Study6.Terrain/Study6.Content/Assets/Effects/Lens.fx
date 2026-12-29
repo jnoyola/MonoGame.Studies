@@ -1,7 +1,13 @@
-// Lens.fx: the last steps, from the scene's light to the screen's colours, and their edges smoothed.
+// Lens.fx: the last steps, from the scene's light to the screen's colours, and their edges smoothed. When the
+// camera is at the water, each pixel asks whether its own spot on the lens is under the surface: a view can be half in and half out.
 #include "Common.fxh"
+#include "WaterCommon.fxh"
 
-TEXTURE(Scene, Clamp, Linear, None)
+TEXTURE(Scene, Clamp, Linear, None)     // distance in alpha
+
+float4x4 InverseViewProjection;
+float4 Lens;            // the view's forward, distance of the near plane
+float4 Waterline;       // the surface here relative to the camera, and how it leans
 
 struct LensOutput
 {
@@ -17,6 +23,30 @@ LensOutput VSLens(float4 position : POSITION0)
     return vout;
 }
 
+float4 PSCopy(LensOutput pin) : SV_Target0
+{
+    return tex2Dlod(SceneSampler, float4(pin.Screen * float2(0.5, -0.5) + 0.5, 0, 0));
+}
+
+float4 ToDepth;         // half the view's width and height a metre ahead, and what turns distance ahead to depth
+
+struct CopyOutput
+{
+    float4 Color : SV_Target0;
+    float Depth : SV_Depth;
+};
+
+// With depth again from the distances, set back by more than their coarseness: what is well behind a hill needs no
+// shading, and closer calls are for the shader that knows the distance.
+CopyOutput PSBegin(LensOutput pin)
+{
+    CopyOutput copy;
+    copy.Color = PSCopy(pin);
+    float ahead = copy.Color.a / length(float3(pin.Screen * ToDepth.xy, 1)) * 1.004 + 0.05;
+    copy.Depth = saturate(ToDepth.z + ToDepth.w / ahead);
+    return copy;
+}
+
 // How bright it looks goes along, for smoothing the edges after.
 float4 Graded(float3 color)
 {
@@ -24,9 +54,57 @@ float4 Graded(float3 color)
     return float4(color, dot(color, float3(0.299, 0.587, 0.114)));
 }
 
-float4 PSGrade(LensOutput pin) : SV_Target0
+float4 PSDry(LensOutput pin) : SV_Target0
 {
-    return Graded(tex2Dlod(SceneSampler, float4(pin.Screen * float2(0.5, -0.5) + 0.5, 0, 0)).rgb);
+    return Graded(PSCopy(pin).rgb);
+}
+
+float4 PSWet(LensOutput pin) : SV_Target0
+{
+    float2 uv = pin.Screen * float2(0.5, -0.5) + 0.5;
+    float4 far = mul(float4(pin.Screen, 1, 1), InverseViewProjection);
+    float3 direction = normalize(far.xyz / far.w);
+    float3 spot = direction * Lens.w / dot(direction, Lens.xyz);
+    float sunk = Waterline.x + dot(spot.xz, Waterline.yz) - spot.y;
+    // Small ripples against the glass.
+    sunk += (sin(spot.x * 41.0 + Time * 3.1) + sin(spot.z * 37.0 - Time * 2.7)) * 0.0011;
+    float wet = smoothstep(-0.0006, 0.0006, sunk);
+    float edge = exp(-abs(sunk) / 0.0035);
+
+    // Water moves what is seen through it, and climbs the glass where it ends.
+    float2 sway = float2(sin(uv.y * 17.0 + Time * 1.3), sin(uv.x * 13.0 + Time * 1.1)) * 0.0016 * wet;
+    float4 scene = tex2Dlod(SceneSampler, float4(saturate(uv + sway + float2(0, (wet - 0.5) * edge * 0.05)), 0, 0));
+    float distance = scene.a;
+    float3 dry = scene.rgb;
+
+    float3 seen = direction * distance;
+    float below = max(Waterline.x - seen.y, 0.0);
+    float net = Caustics(seen.xz + Eye.xz, below, 5.5, 0.0) - 0.7;
+    float3 color = dry * (1.0 + net * 0.8 * smoothstep(0.05, 0.7, below) * exp(-below * 0.14) * saturate(1.4 - distance * 0.03));
+    // Light is lost on its way down to a thing, and again on its way here.
+    color *= exp(-(distance + min(below, 40.0) * 0.4) * Extinction * 0.55);
+
+    float3 light = WaterLight(1.0) * exp(-max(Waterline.x, 0.0) * 0.05);
+    float3 body = lerp(DeepColor, ShallowColor, saturate(0.42 + direction.y * 0.7)) * light;
+    // Shafts: where the waves gather light, all the way down.
+    float shafts = 0;
+    float reach = min(distance, 16.0);
+    for (int i = 0; i < 8; ++i)
+    {
+        float3 p = direction * reach * (i + 0.5) / 8.0;
+        float deep = Waterline.x - p.y;
+        shafts += saturate(Caustics(p.xz + Eye.xz, deep, 13.0, 2.0) - 0.8) * exp(-max(deep, 0.0) * 0.12);
+    }
+    float toward = 0.35 + 0.65 * pow(saturate(dot(direction, SunDirection) * 0.5 + 0.5), 3.0);
+    body += ShallowColor * SunColor * shafts / 8.0 * toward * 0.5 * saturate(reach / 6.0);
+    float amount = 1.0 - exp(-distance * 0.4 / WaterStyle.x);
+    color += body * amount;
+
+    color = lerp(dry, color, wet);
+    // The skin of the water where it meets the glass: dark above, bright along the line.
+    color = lerp(color, body * 0.55, edge * 0.7);
+    color += body * 1.3 * exp(-abs(sunk - 0.0012) / 0.0007) * 0.6;
+    return Graded(color);
 }
 
 float2 Pixel;           // one over the screen's size
@@ -91,4 +169,6 @@ float4 PSSmooth(LensOutput pin) : SV_Target0
 }
 
 TECHNIQUE(Smooth, VSLens, PSSmooth)
-TECHNIQUE(Grade, VSLens, PSGrade)
+TECHNIQUE(Begin, VSLens, PSBegin)
+TECHNIQUE(Dry, VSLens, PSDry)
+TECHNIQUE(Wet, VSLens, PSWet)

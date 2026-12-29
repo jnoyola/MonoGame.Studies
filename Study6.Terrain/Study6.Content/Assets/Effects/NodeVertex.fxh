@@ -7,7 +7,7 @@ float SkirtDepth;
 struct NodeInput
 {
     float3 Grid : POSITION0;        // 0..1 across the node; y marks the skirt
-    float2 Heights : TEXCOORD1;     // own, coarser
+    float3 Heights : TEXCOORD1;     // own, coarser, water
 };
 
 float3 PlaceNode(NodeInput vin, out float morph)

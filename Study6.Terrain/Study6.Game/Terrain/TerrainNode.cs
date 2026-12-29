@@ -26,16 +26,20 @@ public struct NodeVertex
     public float Height;
     /// <summary>Height of the next coarser level's surface here: what the vertex settles to before its node is replaced.</summary>
     public float CoarseHeight;
+    public float Water;
+    /// <summary>Distance to the sea's coast, positive on the water, and the direction it grows in: how breakers run.</summary>
+    public Vector3 Coast;
 
     public static readonly VertexDeclaration Declaration = new(
-        new VertexElement(0, VertexElementFormat.Vector2, VertexElementUsage.TextureCoordinate, 1));
+        new VertexElement(0, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 1),
+        new VertexElement(12, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 2));
 }
 
 /// <summary>A texel of a node's three maps, sent as vertices (see <see cref="NodeUploader"/>).</summary>
 [StructLayout(LayoutKind.Sequential, Pack = 1)]
 public struct NodeTexel
 {
-    /// <summary>Normal X and Z, and openness.</summary>
+    /// <summary>Normal X and Z, openness, and the depth of water, as a square root.</summary>
     public Color Shape;
     /// <summary>Weights of the first and last four surfaces.</summary>
     public Color WeightsA, WeightsB;
@@ -51,11 +55,14 @@ public struct NodeTexel
 /// </summary>
 public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
 {
+    public const float DeepestWater = 40f;
+
     private readonly TerrainBlock _block = new();
     public readonly NodeVertex[] Mesh = new NodeVertex[NodeLayout.MeshVertices];
     public readonly NodeTexel[] Texels = new NodeTexel[NodeLayout.MapSize * NodeLayout.MapSize];
     public TerrainNode? Node;
-    public float MinHeight, MaxHeight;
+    public float MinHeight, MaxHeight, WaterLevel;
+    public bool HasWater;
     private volatile bool _done;
     public bool Done => _done;
 
@@ -89,6 +96,8 @@ public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
 
         MinHeight = float.MaxValue;
         MaxHeight = float.MinValue;
+        HasWater = false;
+        WaterLevel = float.MinValue;
         for (int z = 0; z < n; ++z)
         {
             for (int x = 0; x < n; ++x)
@@ -103,9 +112,18 @@ public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
                 int ox = (x & 1) * step, oz = (z & 1) * step * size;
                 var coarse = ox == 0 && oz == 0 ? h : (height[i - ox - oz] + height[i + ox + oz]) * 0.5f;
 
+                var level = _block.Water[i];
+                var wet = level > TerrainBlock.Dry;
+                if (wet && level > h)
+                {
+                    HasWater = true;
+                    WaterLevel = MathF.Max(WaterLevel, level);
+                }
                 ref var vertex = ref Mesh[z * n + x];
                 vertex.Height = h;
                 vertex.CoarseHeight = coarse;
+                vertex.Water = wet ? level : h - 2f;
+                vertex.Coast = world.Map.CoastAt(node.X + x * spacing * step, node.Z + z * spacing * step);
             }
         }
         var skirt = n * n;
@@ -136,10 +154,12 @@ public sealed class NodeBuild(TerrainWorld world) : IBackgroundJob
                 var open = Math.Clamp(1f - bowl / spacing * 1.1f, 0.35f, 1f);
 
                 world.Surfaces.Weigh(_block, i, _block.X(x), _block.Z(z), slope, weights);
+                var depth = _block.Water[i] - h;
                 ref var texel = ref Texels[i];
                 texel.Shape = new Color(
                     ToByte(-dx * inverse * 0.5f + 0.5f), ToByte(-dz * inverse * 0.5f + 0.5f),
-                    ToByte(open), (byte)255);
+                    ToByte(open),
+                    depth > 0f ? ToByte(MathF.Sqrt(MathF.Min(1f, depth / DeepestWater))) : (byte)0);
                 texel.WeightsA = new Color(ToByte(weights[0]), ToByte(weights[1]), ToByte(weights[2]), ToByte(weights[3]));
                 texel.WeightsB = new Color(ToByte(weights[4]), ToByte(weights[5]), ToByte(weights[6]), ToByte(weights[7]));
             }
@@ -191,7 +211,8 @@ public sealed class TerrainNode(int level, float x, float z, float size)
     public float Distance;
     public bool Building;
     public int LastUsed;
-    public float MinHeight, MaxHeight;
+    public float MinHeight, MaxHeight, WaterLevel;
+    public bool HasWater;
 
     public bool Ready => Slot is not null;
 

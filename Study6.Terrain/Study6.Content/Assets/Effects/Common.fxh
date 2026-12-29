@@ -1,5 +1,5 @@
-// Common.fxh: the light, air and grading every surface shares, so that they belong to
-// the same place whatever the style. Set by SceneEffect.Begin (SceneFrame.cs).
+// Common.fxh: the light, air and grading every surface shares, so that ground and water
+// belong to the same place whatever the style. Set by SceneEffect.Begin (SceneFrame.cs).
 // Positions are relative to the camera: float precision holds anywhere in a large world.
 
 #define TECHNIQUE(name, vsname, psname) \
@@ -87,6 +87,20 @@ float CascadeShadow(float3 rel, float3 n)
     return lerp(lit, 1.0, saturate(place.w * 8.0 - 6.8));
 }
 
+// Over 2x2 texels, for surfaces too restless to show the difference.
+float QuickShadow(float3 rel, float3 n)
+{
+    float4 place = CascadePlace(rel, n);
+    float2 texel = place.xy / ShadowTexel.x - 0.5;
+    float2 f = frac(texel);
+    float2 base = (floor(texel) + 0.5) * ShadowTexel.x;
+    float s = ShadowTexel.x;
+    float2 a = float2(ShadowTap(base, place.z), ShadowTap(base + float2(s, 0), place.z));
+    float2 b = float2(ShadowTap(base + float2(0, s), place.z), ShadowTap(base + s, place.z));
+    float2 across = lerp(float2(a.x, b.x), float2(a.y, b.y), f.x);
+    return lerp(lerp(across.x, across.y, f.y), 1.0, saturate(place.w * 8.0 - 6.8));
+}
+
 // Mountains shade far beyond the cascades: the horizon map holds the height below which the sun is hidden.
 float HorizonShadow(float3 rel)
 {
@@ -143,10 +157,10 @@ float3 ApplyFog(float3 color, float3 rel)
     return lerp(color, haze.rgb, haze.a);
 }
 
-// What every surface returns: its light through the haze.
+// What every solid surface returns: its light through the haze, and how far away it is, for the water in front.
 float4 ToScene(float3 color, float3 rel)
 {
-    return float4(min(ApplyFog(color, rel), 16.0), 1);
+    return float4(min(ApplyFog(color, rel), 16.0), length(rel));
 }
 
 // For whatever casts a shadow: its place in a cascade, whose matrix is then ViewProjection, and its depth as a colour.

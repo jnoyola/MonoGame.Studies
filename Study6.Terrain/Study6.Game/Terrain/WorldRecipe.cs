@@ -55,11 +55,14 @@ public sealed record WorldRecipe
     public float StrataAmount, StrataHeight = 60f;
     public Color StrataColor = Color.White;
 
-    // Air.
+    // Air and water.
     public Color SkyTop = new(58, 112, 190), SkyHorizon = new(178, 205, 226);
     public Color Sun = new(255, 240, 214);
     /// <summary>Distance at which haze takes over, metres.</summary>
     public float Visibility = 5200f;
+    /// <summary>The sea the world opens with.</summary>
+    public SeaState Sea = SeaState.Calm;
+    public Color WaterShallow = new(74, 158, 150), WaterDeep = new(16, 56, 82);
     /// <summary>Hour of the day the world opens at.</summary>
     public float Hour = 10f;
     public float CloudCover = 0.45f;
