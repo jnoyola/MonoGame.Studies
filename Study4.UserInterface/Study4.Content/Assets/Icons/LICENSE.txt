@@ -1,0 +1,10 @@
+Icons from https://game-icons.net, under Creative Commons Attribution 3.0 (CC BY 3.0,
+https://creativecommons.org/licenses/by/3.0/). Unmodified.
+
+Delapouite (https://delapouite.com):
+  backpack, bread, check-mark, coins, exit-door, gamepad, gauntlet, healing, health-potion, mouse,
+  person, ring, save, speaker, sword-brandish, trash-can
+Sbed (https://opengameart.org/content/95-game-icons):
+  helmet, shield
+Lorc (https://lorcblog.blogspot.com):
+  all the others

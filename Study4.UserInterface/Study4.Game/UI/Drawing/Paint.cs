@@ -1,0 +1,81 @@
+using Microsoft.Xna.Framework;
+
+namespace Study4.Game.UI;
+
+/// <summary>A fill, one colour or a gradient from top to bottom.</summary>
+public readonly record struct Fill(Color Top, Color Bottom)
+{
+    public static readonly Fill None = Color.Transparent;
+    public bool IsVisible => Top.A > 0 || Bottom.A > 0;
+
+    public static implicit operator Fill(Color color) => new(color, color);
+
+    public static Fill Lerp(Fill a, Fill b, float t) => new(Paint.Mix(a.Top, b.Top, t), Paint.Mix(a.Bottom, b.Bottom, t));
+}
+
+/// <summary>
+/// A soft copy of a box behind it: dark and lower for a shadow, coloured and centred for a glow (CSS
+/// box-shadow, Figma's drop shadow).
+/// </summary>
+public readonly record struct Shadow(Color Color, float Blur, float OffsetY = 0f, float Spread = 0f)
+{
+    public static Shadow Lerp(Shadow a, Shadow b, float t) => new(Paint.Mix(a.Color, b.Color, t),
+        MathHelper.Lerp(a.Blur, b.Blur, t), MathHelper.Lerp(a.OffsetY, b.OffsetY, t), MathHelper.Lerp(a.Spread, b.Spread, t));
+}
+
+/// <summary>How a box is drawn: everything but where.</summary>
+public struct BoxPaint
+{
+    public Fill Fill;
+    public Color Border;
+    public float BorderWidth;
+    public Corners Radius;
+    public Shadow Shadow;
+    /// <summary>Blurs the scene behind the box, with the fill as its tint.</summary>
+    public bool Glass;
+
+    public static BoxPaint Lerp(in BoxPaint a, in BoxPaint b, float t) => new()
+    {
+        Fill = Fill.Lerp(a.Fill, b.Fill, t),
+        Border = Paint.Mix(a.Border, b.Border, t),
+        BorderWidth = MathHelper.Lerp(a.BorderWidth, b.BorderWidth, t),
+        Radius = t < 0.5f ? a.Radius : b.Radius,
+        Shadow = Shadow.Lerp(a.Shadow, b.Shadow, t),
+        Glass = a.Glass || b.Glass,
+    };
+}
+
+/// <summary>How text is set: its face, its size and what is drawn around each letter. Sizes are in UI units.</summary>
+public readonly record struct TextStyle(string Face, float Size)
+{
+    /// <summary>Extra space after each letter, in ems.</summary>
+    public float Spacing { get; init; }
+    /// <summary>The distance between baselines, in ems.</summary>
+    public float LineHeight { get; init; } = 1.3f;
+    public Color Outline { get; init; }
+    public float OutlineWidth { get; init; }
+    /// <summary>A soft copy under the letters, so text over the scene stays readable.</summary>
+    public Color Shadow { get; init; }
+}
+
+public static class Paint
+{
+    /// <summary>A colour from 0xRRGGBB, with an opacity. Never premultiplied: the shader does that last.</summary>
+    public static Color Rgb(uint rgb, float alpha = 1f) =>
+        new((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, (byte)MathF.Round(alpha * 255f));
+
+    public static Color Alpha(this Color color, float alpha) =>
+        new(color.R, color.G, color.B, (byte)MathF.Round(Math.Clamp(alpha, 0f, 1f) * color.A));
+
+    /// <summary>Blends two colours; one that is fully transparent takes the other's hue, so fades don't pass through black.</summary>
+    public static Color Mix(Color a, Color b, float t)
+    {
+        if (t <= 0f) return a;
+        if (t >= 1f) return b;
+        if (a.A == 0) a = new Color(b.R, b.G, b.B, (byte)0);
+        else if (b.A == 0) b = new Color(a.R, a.G, a.B, (byte)0);
+        return new Color(
+            (byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t),
+            (byte)(a.B + (b.B - a.B) * t), (byte)(a.A + (b.A - a.A) * t));
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "size": 1024,
+  "emSize": 64,
+  "iconSize": 108,
+  "spread": 8,
+  "faces": [
+    { "name": "Medium", "file": "Barlow-Medium.ttf" },
+    { "name": "Bold", "file": "Barlow-Bold.ttf" },
+    { "name": "Display", "file": "Marcellus-Regular.ttf" }
+  ],
+  "icons": "../Icons"
+}
