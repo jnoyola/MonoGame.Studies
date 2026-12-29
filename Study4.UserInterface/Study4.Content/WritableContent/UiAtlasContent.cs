@@ -11,4 +11,8 @@ public sealed class UiAtlasContent
     public required float Spread, EmSize, IconSize;
     public required FontFace[] Faces;
     public required Dictionary<string, AtlasGlyph> Icons;
+    /// <summary>In the order of their channels: four to a texture.</summary>
+    public required string[] MaterialNames;
+    /// <summary>Each texture's mipmaps, the full size first, RGBA.</summary>
+    public required byte[][][] Materials;
 }

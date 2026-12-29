@@ -20,14 +20,13 @@ public sealed class InputRouter
     private Element? _pressed;
     private Vector2 _pressedAt;
     private bool _dragging;
+    private bool _lostFocus;     // what had it left the UI
     private Point _direction;
     private float _repeat;
     private readonly List<Element> _candidates = [];
 
     public Element? Focused { get; private set; }
 
-    /// <summary>The element being dragged, if one is.</summary>
-    public Element? Dragged => _dragging ? _pressed : null;
     public Vector2 Pointer => _input.Pointer;
 
     /// <summary>
@@ -58,17 +57,50 @@ public sealed class InputRouter
         if (screen == null)
             return;
 
+        screen.Lingers = false;
         UpdatePointer(screen);
         UpdateNavigation(screen, dt);
-        UpdateSubmit();
+        UpdateSubmit(screen);
         if (_scope != screen)
             return;
         if (input.PreviousTabPressed)
             screen.OnTab(-1);
         if (input.NextTabPressed)
             screen.OnTab(1);
+        if (input.Shortcuts != 0 && !screen.OnShortcuts(input.Shortcuts) && WithShortcut(screen, input.Shortcuts) is { } button)
+        {
+            ShowPress(button, screen);
+            button.Click();
+        }
+        if (_scope != screen || screen.Ui == null)
+            return;
         if (input.CancelPressed)
+        {
+            ShowPressOfStandIn(MenuInput.Cancel, screen);
             screen.OnCancel();
+        }
+    }
+
+    private static void ShowPress(Element button, Screen screen)
+    {
+        button.ShowPress();
+        screen.Lingers = true;
+    }
+
+    /// <summary>Shows the press on the button that <see cref="Element.StandsFor"/> an input, if there is one.</summary>
+    private void ShowPressOfStandIn(MenuInput input, Screen screen)
+    {
+        _candidates.Clear();
+        Collect(screen, pointerOnly: true);
+        if (_candidates.Find(e => e.StandsFor == input) is { } button)
+            ShowPress(button, screen);
+    }
+
+    private Element? WithShortcut(Element scope, ulong pressed)
+    {
+        _candidates.Clear();
+        Collect(scope, pointerOnly: true);
+        return _candidates.Find(e => e.Shortcut is { } shortcut && (pressed >> shortcut & 1) != 0);
     }
 
     /// <summary>Moves the highlight; null hides it.</summary>
@@ -98,7 +130,7 @@ public sealed class InputRouter
     internal void Forget(Element element)
     {
         if (Focused == element)
-            Focused = null;
+            (Focused, _lostFocus) = (null, true);
         if (_pressed == element)
             (_pressed, _dragging) = (null, false);
         if (_scope is Screen screen && screen.LastFocus == element)
@@ -116,12 +148,15 @@ public sealed class InputRouter
         }
         var moved = _input.Pointer != _last.Pointer;
         var pressed = _input.PointerHeld && !_last.PointerHeld;
-        var over = moved || pressed || _input.Wheel != 0f ? ElementAt(_input.Pointer) : null;
-        if ((moved || pressed) && _pressed == null)
+        // Something else may have moved under a pointer at rest, as when a line is taken from a list.
+        var lost = _lostFocus && Focused == null;
+        _lostFocus = false;
+        var over = moved || pressed || lost || _input.Wheel != 0f ? ElementAt(_input.Pointer) : null;
+        if ((moved || pressed || lost) && _pressed == null)
             Focus(over);
 
-        if (_input.Wheel != 0f && ScrollViewAt(scope, _input.Pointer) is { } scroll)
-            scroll.ScrollBy(-_input.Wheel * 110f);
+        if (_input.Wheel != 0f)
+            TurnWheel(scope, _input.Pointer, _input.Wheel);
 
         if (pressed && over != null)
         {
@@ -171,7 +206,8 @@ public sealed class InputRouter
             _direction = direction;
             return;
         }
-        if (direction == _direction)
+        var repeats = direction == _direction;
+        if (repeats)
         {
             _repeat -= dt;
             if (_repeat > 0f)
@@ -191,21 +227,41 @@ public sealed class InputRouter
         }
         if (Focused.OnNavigate(direction))
             return;
-        if (Neighbour(scope, Focused, direction) is { } next)
+        // Held down, it stops at the end; only a new press goes round.
+        if ((Neighbour(scope, Focused, direction) ?? (repeats ? null : OtherEnd(Focused, direction))) is { } next)
         {
             Focus(next);
             next.Reveal();
         }
     }
 
-    private void UpdateSubmit()
+    /// <summary>
+    /// The control at the far end of the list this one is at the end of, if the list <see
+    /// cref="Element.Wraps"/>.
+    /// </summary>
+    private Element? OtherEnd(Element from, Point direction)
+    {
+        var list = from.Parent;
+        while (list is { Wraps: false })
+            list = list.Parent;
+        if (list == null || direction.Y == 0)
+            return null;
+        _candidates.Clear();
+        Collect(list);
+        return _candidates.Count == 0 ? null : direction.Y > 0 ? _candidates[0] : _candidates[^1];
+    }
+
+    private void UpdateSubmit(Screen screen)
     {
         if (Focused is not { } focused)
             return;
         if (_pressed == null && focused.Pressed != (_input.SubmitHeld && focused.Enabled))
             focused.Pressed = _input.SubmitHeld && focused.Enabled;
-        if (_input.SubmitPressed)
-            focused.Click();
+        if (!_input.SubmitPressed || !focused.Enabled)
+            return;
+        ShowPressOfStandIn(MenuInput.Submit, screen);
+        ShowPress(focused, screen);
+        focused.Click();
     }
 
     private Element? Recall(Element scope) => (scope as Screen)?.LastFocus is { } last && IsShown(last) ? last : FirstIn(scope);
@@ -227,14 +283,15 @@ public sealed class InputRouter
         return _candidates.Count > 0 ? _candidates[0] : null;
     }
 
-    private void Collect(Element element)
+    /// <param name="pointerOnly">Also what the highlight passes by without a pointer.</param>
+    private void Collect(Element element, bool pointerOnly = false)
     {
         if (!element.Visible)
             return;
-        if (element.Focusable && element.Enabled)
+        if (element is { Focusable: true, Enabled: true } && (pointerOnly || !element.PointerOnly))
             _candidates.Add(element);
         for (int i = 0; i < element.Children.Count; ++i)
-            Collect(element.Children[i]);
+            Collect(element.Children[i], pointerOnly);
     }
 
     /// <summary>
@@ -294,16 +351,17 @@ public sealed class InputRouter
         return element.Focusable && element.Enabled && element.ScreenRect.Contains(pixels) ? element : null;
     }
 
-    private static ScrollView? ScrollViewAt(Element element, Vector2 pixels)
+    /// <summary>Offers the wheel to what is under the pointer, the innermost first, until something uses it.</summary>
+    private static bool TurnWheel(Element element, Vector2 pixels, float notches)
     {
-        if (!element.Visible)
-            return null;
+        if (!element.Visible || element.Clip && !element.ScreenRect.Contains(pixels))
+            return false;
         for (int i = element.Children.Count - 1; i >= 0; --i)
         {
-            if (ScrollViewAt(element.Children[i], pixels) is { } found)
-                return found;
+            if (TurnWheel(element.Children[i], pixels, notches))
+                return true;
         }
-        return element is ScrollView view && view.ScreenRect.Contains(pixels) ? view : null;
+        return element.ScreenRect.Contains(pixels) && element.OnWheel(notches);
     }
 
     /// <summary>A point of the screen in an element's own units.</summary>

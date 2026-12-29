@@ -13,6 +13,12 @@ public sealed record Style
     public Color Border { get; init; }
     public float BorderWidth { get; init; }
     public Corners Radius { get; init; }
+    public CornerShape Corner { get; init; }
+    /// <summary>What it seems to be made of.</summary>
+    public Finish Finish { get; init; }
+    /// <summary>A thin second line this far inside the box.</summary>
+    public float InnerLine { get; init; }
+    public Ornament Ornament { get; init; }
     public Shadow Shadow { get; init; }
     public bool Glass { get; init; }
     /// <summary>The colour of the text and icons inside, unless they set their own.</summary>
@@ -23,7 +29,8 @@ public sealed record Style
     public StyleChange? Pressed { get; init; }
     public StyleChange? Disabled { get; init; }
 
-    public BoxPaint Paint => new() { Fill = Fill, Border = Border, BorderWidth = BorderWidth, Radius = Radius, Shadow = Shadow, Glass = Glass };
+    public BoxPaint Paint => new() { Fill = Fill, Border = Border, BorderWidth = BorderWidth, Radius = Radius, Shadow = Shadow, Glass = Glass,
+        Corner = Corner, Finish = Finish, InnerLine = InnerLine, Ornament = Ornament };
 }
 
 /// <summary>What a state changes; the rest stays as it is.</summary>

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Xna.Framework;
 using Study4.ContentFramework.Models;
 
@@ -18,8 +19,11 @@ public sealed class Ui
     private readonly UiBatch _batch;
     private readonly List<Element> _awake = [];
     private readonly List<Playing> _motions = [];
+    private readonly List<Element> _layoutRoots = [];
     private Point _screen;
-    private bool _layoutDirty = true;
+    private float _time;
+    private bool _layoutAll = true;
+    private bool _drawAll = true;
 
     private struct Playing
     {
@@ -44,20 +48,35 @@ public sealed class Ui
 
     // The player's settings. Each takes effect at once.
 
-    public Theme Theme { get; set { field = value; InvalidateLayout(Root); } }
+    public Theme Theme { get; set { field = value; InvalidateAll(); } }
     /// <summary>The player's size for the whole UI, on top of fitting the screen.</summary>
-    public float UserScale { get; set { field = value; InvalidateLayout(Root); } } = 1f;
+    public float UserScale { get; set { field = value; InvalidateAll(); } } = 1f;
     /// <summary>The player's size for text alone; the layout makes room for it.</summary>
-    public float TextScale { get; set { field = value; InvalidateLayout(Root); } } = 1f;
-    /// <summary>The margin kept clear along the screen's edges, as a part of its size, for televisions that crop it.</summary>
-    public float SafeArea { get; set { field = value; InvalidateLayout(Root); } } = 0.025f;
+    public float TextScale { get; set { field = value; InvalidateAll(); } } = 1f;
+    /// <summary>
+    /// The margin kept clear along the screen's edges, as a part of its size, for televisions that crop it.
+    /// </summary>
+    public float SafeArea { get; set { field = value; InvalidateAll(); } } = 0.025f;
     /// <summary>Things fade in place instead of moving, for players whom motion makes unwell.</summary>
     public bool ReduceMotion { get; set; }
 
     public float PixelsPerUnit { get; private set; } = 1f;
 
+    /// <summary>
+    /// Lays out only what a change can reach, and draws the rest from the last frame's instances. The picture
+    /// is the same without it, only slower: turn it off to check that, or to measure what it saves.
+    /// </summary>
+    public bool KeepsWork { get; init; } = true;
+
+    internal bool CanRepeat => KeepsWork && !_drawAll;
+
     // Work done in the last frame, for the measurement tools.
-    public int ElementsLaidOut { get; private set; }
+    public int ElementsLaidOut { get; internal set; }
+    public int ElementsDrawn { get; internal set; }
+    public float UpdateMilliseconds { get; private set; }
+    public float LayoutMilliseconds { get; private set; }
+    public float DrawMilliseconds { get; private set; }
+    public float UploadMilliseconds { get; private set; }
 
     public Ui(UiBatch batch, Theme theme)
     {
@@ -72,7 +91,12 @@ public sealed class Ui
     public void Update(in UiInput input, float dt)
     {
         // A screen opened since the last frame has no layout yet, so nothing in it can be pointed at.
+        LayoutMilliseconds = 0f;
+        ElementsLaidOut = 0;
         Layout();
+        var start = Stopwatch.GetTimestamp();
+        if (!ReduceMotion)
+            _time = (_time + dt) % 3600f;
         Input.Update(in input, Screens.Front, dt);
         Bindings.Poll();
         StepMotions(dt);
@@ -84,7 +108,18 @@ public sealed class Ui
             element.Awake = false;
             _awake.RemoveAt(i);
         }
+        Screens.Front?.OnUpdated();
+        UpdateMilliseconds = Since(start);
     }
+
+    /// <summary>
+    /// The nearest place a whole number of pixels away. What moves by these stays as sharp as at rest, and
+    /// is drawn again by copying, exactly.
+    /// </summary>
+    public Vector2 WholePixels(Vector2 units) =>
+        new(MathF.Round(units.X * PixelsPerUnit) / PixelsPerUnit, MathF.Round(units.Y * PixelsPerUnit) / PixelsPerUnit);
+
+    private static float Since(long start) => (float)Stopwatch.GetElapsedTime(start).TotalMilliseconds;
 
     /// <summary>Sets the size of the screen to lay out for, in pixels.</summary>
     public void Resize(int width, int height)
@@ -92,34 +127,87 @@ public sealed class Ui
         if (_screen == new Point(width, height))
             return;
         _screen = new Point(width, height);
-        _layoutDirty = true;
+        InvalidateAll();
     }
 
-    /// <summary>Lays out the tree if anything in it changed.</summary>
+    /// <summary>Lays out what changed, if anything did.</summary>
     private void Layout()
     {
-        if (!_layoutDirty || _screen == Point.Zero)
+        if (_screen == Point.Zero || !_layoutAll && _layoutRoots.Count == 0)
             return;
-        PixelsPerUnit = MathF.Max(0.25f, MathF.Min(_screen.X / Reference.X, _screen.Y / Reference.Y) * UserScale);
-        Root.Box = new RectF(0f, 0f, _screen.X / PixelsPerUnit, _screen.Y / PixelsPerUnit);
-        LayoutPass.Run(Root);
-        _layoutDirty = false;
+        var start = Stopwatch.GetTimestamp();
+        if (_layoutAll || !KeepsWork)
+        {
+            PixelsPerUnit = MathF.Max(0.25f, MathF.Min(_screen.X / Reference.X, _screen.Y / Reference.Y) * UserScale);
+            Root.Box = new RectF(0f, 0f, _screen.X / PixelsPerUnit, _screen.Y / PixelsPerUnit);
+            ElementsLaidOut += LayoutPass.Run(Root);
+        }
+        else
+        {
+            for (int i = 0; i < _layoutRoots.Count; ++i)
+            {
+                if (_layoutRoots[i].Ui == this && !IsInsideAnother(_layoutRoots[i]))
+                    ElementsLaidOut += LayoutPass.Run(_layoutRoots[i]);
+            }
+        }
+        foreach (var root in _layoutRoots)
+            root.LayoutDirty = false;
+        _layoutRoots.Clear();
+        _layoutAll = false;
+        LayoutMilliseconds += Since(start);
+    }
+
+    /// <summary>Whether a layout that starts further up will do this one's work.</summary>
+    private static bool IsInsideAnother(Element root)
+    {
+        for (var e = root.Parent; e != null; e = e.Parent)
+        {
+            if (e.LayoutDirty)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>Lays out what changed and draws the tree.</summary>
     public void Draw()
     {
         Layout();
-        _batch.Begin();
-        _batch.State.Scale = PixelsPerUnit;
-        _batch.State.Ink = Theme.Ink;
-        Root.Draw(_batch);
-        _batch.Flush();
+        var start = Stopwatch.GetTimestamp();
+        ElementsDrawn = 0;
+        // Nothing changed anywhere: the graphics card still has the whole frame.
+        var unchanged = CanRepeat && !Root.IsDirty;
+        if (!unchanged)
+        {
+            _batch.Begin();
+            _batch.State.Scale = PixelsPerUnit;
+            _batch.State.Ink = Theme.SceneInk;
+            Root.Draw(_batch, new Element.DrawContext { HasLast = true });
+            _drawAll = false;
+        }
+        _batch.Time = _time;
+        DrawMilliseconds = Since(start);
+        start = Stopwatch.GetTimestamp();
+        _batch.Flush(unchanged);
+        UploadMilliseconds = Since(start);
     }
 
-    internal void InvalidateLayout(Element element) => _layoutDirty = true;
+    /// <summary>Everything is laid out and drawn again: the theme, the screen or a setting changed.</summary>
+    public void InvalidateAll()
+    {
+        _layoutAll = _drawAll = true;
+        Root?.InvalidatePaint();
+    }
 
-    internal void InvalidatePaint(Element element) { }
+    /// <summary>Finds how far up a change inside an element can be felt, and lays out from there.</summary>
+    internal void InvalidateLayout(Element element)
+    {
+        while (!element.HasOwnLength(0) || !element.HasOwnLength(1))
+            element = element.Parent!;
+        if (element.LayoutDirty)
+            return;
+        element.LayoutDirty = true;
+        _layoutRoots.Add(element);
+    }
 
     internal void Wake(Element element)
     {

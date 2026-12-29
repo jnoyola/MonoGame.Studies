@@ -13,6 +13,8 @@ public sealed class Icon : Element
     public Func<Theme, Fill>? Color { get; set { field = value; InvalidatePaint(); } }
     /// <summary>A dark line round the icon, so it stands out from a bright background.</summary>
     public float Outline { get; set => Repaint(ref field, value); }
+    /// <summary>Clockwise, in radians.</summary>
+    public float Turn { get; set => Repaint(ref field, value); }
 
     public Icon() { }
     public Icon(string? name, float size) => (Name, Width, Height) = (name, size, size);
@@ -31,7 +33,7 @@ public sealed class Icon : Element
             return;
         var side = MathF.Min(rect.Width, rect.Height);
         var square = new RectF(rect.Centre.X - side * 0.5f, rect.Centre.Y - side * 0.5f, side, side);
-        batch.Icon(in _glyph, square, Color?.Invoke(Ui!.Theme) ?? batch.State.Ink, Outline, Microsoft.Xna.Framework.Color.Black.Alpha(0.75f));
+        batch.Icon(in _glyph, square, Color?.Invoke(Ui!.Theme) ?? batch.State.Ink, Outline, Microsoft.Xna.Framework.Color.Black.Alpha(0.75f), Turn);
     }
 }
 
@@ -60,9 +62,6 @@ public class Bar : Element
     private float _shown = 1f, _lost = 1f, _wait;
 
     public Func<Theme, Fill> Color { get; set { field = value; InvalidatePaint(); } } = t => t.Health;
-    /// <summary>How far the fill keeps from the track's edge.</summary>
-    public float Inset { get; set => Repaint(ref field, value); } = 2f;
-
     /// <summary>How full, 0 to 1.</summary>
     public float Value
     {
@@ -84,7 +83,7 @@ public class Bar : Element
         }
     }
 
-    public Bar() => Look = t => t.Track;
+    public Bar() => Look = t => t.Bar.Track;
 
     /// <summary>Shows a value with no animation, such as when the bar turns to another character.</summary>
     public void Jump(float value)
@@ -107,18 +106,27 @@ public class Bar : Element
     protected override void OnPaint(UiBatch batch, RectF rect)
     {
         var theme = Ui!.Theme;
-        var inner = rect.Grow(-Inset);
-        var paint = new BoxPaint { Radius = theme.Track.Radius };
+        var style = theme.Bar;
+        var inner = rect.Grow(-style.Inset);
+        var paint = new BoxPaint { Radius = style.Radius, Corner = style.Corner, Finish = style.Finish };
+        // Never narrower than it is tall, so round ends stay round.
+        var least = style.Corner == CornerShape.Round ? MathF.Min(inner.Height, style.Radius.TopLeft * 2f) : 0f;
         if (_lost > _shown)
         {
             paint.Fill = theme.Lost;
-            batch.Box(inner with { Width = MathF.Max(inner.Height, inner.Width * _lost) }, in paint);
+            batch.Box(inner with { Width = MathF.Max(least, inner.Width * _lost) }, in paint);
         }
         if (_shown > 0f)
         {
             paint.Fill = Color(theme);
-            // Never narrower than it is tall, so round ends stay round.
-            batch.Box(inner with { Width = MathF.Max(inner.Height, inner.Width * _shown) }, in paint);
+            batch.Box(inner with { Width = MathF.Max(least, inner.Width * _shown) }, in paint);
+        }
+        if (style.Segment > 0f)
+        {
+            // Gaps cut across the bar, so its length can be counted.
+            var gap = new BoxPaint { Fill = style.Track.Fill.Top };
+            for (var x = inner.X + style.Segment; x < inner.Right - 3f; x += style.Segment)
+                batch.Box(new RectF(x, inner.Y, 2f, inner.Height), in gap);
         }
     }
 }

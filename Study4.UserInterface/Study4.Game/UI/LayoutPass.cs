@@ -14,14 +14,18 @@ namespace Study4.Game.UI;
 /// </remarks>
 public static class LayoutPass
 {
-    /// <summary>Lays out everything inside an element whose own box is already set.</summary>
-    public static void Run(Element root)
+    /// <summary>
+    /// Lays out everything inside an element whose own box is already set. Returns how many elements that was.
+    /// </summary>
+    public static int Run(Element root)
     {
+        var count = 0;
         for (int axis = 0; axis < 2; ++axis)
         {
-            Measure(root, axis);
+            Measure(root, axis, ref count);
             Arrange(root, axis);
         }
+        return count / 2;
     }
 
     private static float Along(Vector2 v, int axis) => axis == 0 ? v.X : v.Y;
@@ -30,34 +34,28 @@ public static class LayoutPass
     private static Size SizeOf(Element e, int axis) => axis == 0 ? e.Width : e.Height;
     private static float Length(Element e, int axis) => axis == 0 ? e.Box.Width : e.Box.Height;
 
-    private static void Place(Element e, int axis, float position, float length)
-    {
-        if (axis == 0)
-            (e.Box.X, e.Box.Width) = (position, length);
-        else
-            (e.Box.Y, e.Box.Height) = (position, length);
-    }
-
     private static float Limit(Element e, int axis, float length) =>
         MathF.Max(Along(e.MinSize, axis), MathF.Min(Along(e.MaxSize, axis), length));
 
     /// <summary>Whether children follow each other along this axis, rather than share it.</summary>
     private static bool IsAlong(Flow flow, int axis) => flow == Flow.Row ? axis == 0 : flow == Flow.Column && axis == 1;
 
-    private static void Measure(Element element, int axis)
+    private static void Measure(Element element, int axis, ref int visited)
     {
+        ++visited;
         var children = element.Children;
         var content = element.MeasureContent(axis);
         var sum = 0f;
         var longest = 0f;
         var count = 0;
-        var rows = 0f;      // a grid's height so far
+        var rows = 0f;      // the height so far, of what is in rows
+        var before = 0f;
         for (int i = 0; i < children.Count; ++i)
         {
             var child = children[i];
             if (!child.Visible)
                 continue;
-            Measure(child, axis);
+            Measure(child, axis, ref visited);
             var length = Along(child.Natural, axis);
             sum += length;
             if (element.Flow == Flow.Grid && axis == 1 && count % element.Columns == 0)
@@ -65,6 +63,13 @@ public static class LayoutPass
                 rows += longest + (count > 0 ? element.Gap : 0f);
                 longest = 0f;
             }
+            // The widths are placed already: whatever isn't further right begins a row.
+            else if (element.Flow == Flow.Wrap && axis == 1 && count > 0 && child.Box.X <= before)
+            {
+                rows += longest;
+                longest = 0f;
+            }
+            before = child.Box.X;
             longest = MathF.Max(longest, length);
             ++count;
         }
@@ -72,7 +77,8 @@ public static class LayoutPass
         {
             var inside = element.Flow == Flow.Grid
                 ? axis == 0 ? longest * element.Columns + element.Gap * (element.Columns - 1) : rows + longest
-                : IsAlong(element.Flow, axis) ? sum + element.Gap * (count - 1) : longest;
+                : element.Flow == Flow.Wrap && axis == 1 ? rows + longest
+                : IsAlong(element.Flow, axis) || element.Flow == Flow.Wrap ? sum + element.Gap * (count - 1) : longest;
             content = MathF.Max(content, inside);
         }
         var size = SizeOf(element, axis);
@@ -86,6 +92,8 @@ public static class LayoutPass
         var inner = MathF.Max(0f, Length(element, axis) - Both(element.Padding, axis));
         if (element.Flow == Flow.Grid)
             ArrangeGrid(element, axis, start, inner);
+        else if (element.Flow == Flow.Wrap)
+            ArrangeWrap(element, axis, start, inner);
         else if (IsAlong(element.Flow, axis))
             ArrangeAlong(element, axis, start, inner);
         else
@@ -135,7 +143,7 @@ public static class LayoutPass
             var length = size.Kind == SizeKind.Grow
                 ? Limit(child, axis, left * size.Value / weights)
                 : Own(child, axis, size, inner);
-            Place(child, axis, position, length);
+            child.SetBox(axis, position, length);
             position += length + gap;
         }
     }
@@ -162,7 +170,36 @@ public static class LayoutPass
             };
             var part = stack ? Along(child.Anchor, axis) : element.Align switch { Align.Center => 0.5f, Align.End => 1f, _ => 0f };
             var offset = stack ? Along(child.Offset, axis) : 0f;
-            Place(child, axis, start + (inner - length) * part + offset, length);
+            child.SetBox(axis, start + (inner - length) * part + offset, length);
+        }
+    }
+
+    private static void ArrangeWrap(Element element, int axis, float start, float inner)
+    {
+        var children = element.Children;
+        var (along, y, tallest, before) = (0f, start, 0f, float.MinValue);
+        for (int i = 0; i < children.Count; ++i)
+        {
+            var child = children[i];
+            if (!child.Visible)
+                continue;
+            if (axis == 0)
+            {
+                var width = MathF.Min(child.Natural.X, inner);
+                if (along > 0f && along + width > inner + 0.01f)
+                    along = 0f;
+                child.SetBox(axis, start + along, width);
+                along += width + element.Gap;
+                continue;
+            }
+            if (child.Box.X <= before)
+            {
+                y += tallest;
+                tallest = 0f;
+            }
+            before = child.Box.X;
+            tallest = MathF.Max(tallest, child.Natural.Y);
+            child.SetBox(axis, y, child.Natural.Y);
         }
     }
 
@@ -178,7 +215,7 @@ public static class LayoutPass
             {
                 if (!children[i].Visible)
                     continue;
-                Place(children[i], axis, start + index % columns * (cell + element.Gap), cell);
+                children[i].SetBox(axis, start + index % columns * (cell + element.Gap), cell);
                 ++index;
             }
             return;
@@ -201,7 +238,7 @@ public static class LayoutPass
             for (; i < end; ++i)
             {
                 if (children[i].Visible)
-                    Place(children[i], axis, y, tallest);
+                    children[i].SetBox(axis, y, tallest);
             }
             y += tallest + element.Gap;
         }

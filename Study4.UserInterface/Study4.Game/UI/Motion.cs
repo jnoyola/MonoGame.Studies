@@ -5,10 +5,8 @@ namespace Study4.Game.UI;
 /// <summary>Curves from 0 to 1.</summary>
 public static class Ease
 {
-    public static float Linear(float t) => t;
     public static float OutQuad(float t) => 1f - (1f - t) * (1f - t);
     public static float OutCubic(float t) => 1f - MathF.Pow(1f - t, 3f);
-    public static float InCubic(float t) => t * t * t;
     /// <summary>Goes a little past the end and settles back.</summary>
     public static float OutBack(float t) => 1f + 2.7f * MathF.Pow(t - 1f, 3f) + 1.7f * MathF.Pow(t - 1f, 2f);
 }

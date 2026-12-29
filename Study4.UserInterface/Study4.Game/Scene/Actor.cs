@@ -46,6 +46,22 @@ public sealed class Actor
 
     private Vector4 Tint { get; }
 
+    public bool IsRunning
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            AnimationPlayer.Play(ref _state, _animations, AnimationLayer.Base, value ? "run_forward" : "idle", transitionDuration: 0.18f);
+        }
+    }
+
+    /// <summary>Turns towards a yaw, quickly but not at once.</summary>
+    public void TurnTo(float yaw, float dt) =>
+        Yaw = MathHelper.WrapAngle(Yaw + MathHelper.WrapAngle(yaw - Yaw) * (1f - MathF.Exp(-12f * dt)));
+
     public void Update(float dt)
     {
         AnimationPlayer.UpdateTime(ref _state, dt);
@@ -53,12 +69,16 @@ public sealed class Actor
         _pose.ComputeSkinning();
     }
 
-    public void Draw(Matrix view, Matrix projection, Viewport viewport)
+    public void Draw(Matrix view, Matrix projection, Viewport viewport) =>
+        Draw(Matrix.CreateRotationY(Yaw) * Matrix.CreateTranslation(Position), view, projection, viewport);
+
+    /// <summary>Draws the actor, as it is posed now, somewhere else.</summary>
+    public void Draw(Matrix world, Matrix view, Matrix projection, Viewport viewport)
     {
         // The effect is one shared asset: each actor sets what is its own.
         _effect.DiffuseColor = Tint;
         _effect.Fade = 1f;
         _effect.ViewportSize = new Vector2(viewport.Width, viewport.Height);
-        _renderer.Draw(Matrix.CreateRotationY(Yaw) * Matrix.CreateTranslation(Position), view, projection, _pose.Skinning);
+        _renderer.Draw(world, view, projection, _pose.Skinning);
     }
 }

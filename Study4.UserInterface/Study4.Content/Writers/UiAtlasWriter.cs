@@ -44,6 +44,19 @@ public class UiAtlasWriter : ContentTypeWriter<UiAtlasContent>
             output.Write(name);
             WriteGlyph(output, icon);
         }
+
+        output.Write(value.MaterialNames.Length);
+        foreach (var name in value.MaterialNames)
+            output.Write(name);
+        foreach (var texture in value.Materials)
+        {
+            output.Write(texture.Length);
+            foreach (var level in texture)
+            {
+                output.Write(level.Length);
+                output.Write(level);
+            }
+        }
     }
 
     private static void WriteGlyph(ContentWriter output, AtlasGlyph glyph)

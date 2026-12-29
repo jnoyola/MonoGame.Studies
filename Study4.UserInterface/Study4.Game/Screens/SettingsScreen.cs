@@ -16,15 +16,19 @@ public sealed class SettingsScreen : Screen
         var controls = menus.Controls;
         _tabs = new Tabs(new KeyPrompt(controls.Store, controls.PreviousTab), new KeyPrompt(controls.Store, controls.NextTab)) { Height = Size.Grow() }
             .Add("Interface", Page(
-                FirstFocus = new ChoiceSetting("Theme", [.. Themes.All.Select(t => t.Name)], () => Array.IndexOf(Themes.All, ui.Theme), i => ui.Theme = Themes.All[i]),
+                FirstFocus = new ChoiceSetting("Theme", [.. Themes.All.Select(t => t.Name)],
+                    () => Array.IndexOf(Themes.All, ui.Theme), i => ui.Theme = Themes.All[i]),
                 new ChoiceSetting("Interface size", [.. Scales.Select(s => $"{s:P0}")], () => Nearest(Scales, ui.UserScale), i => ui.UserScale = Scales[i]),
                 new ChoiceSetting("Text size", [.. TextSizes.Select(s => $"{s:P0}")], () => Nearest(TextSizes, ui.TextScale), i => ui.TextScale = TextSizes[i]),
                 new SliderSetting("Screen margin", () => ui.SafeArea, v => ui.SafeArea = v, 0f, 0.1f, 0.005f, "P1"),
                 new ToggleSetting("Reduce motion", () => ui.ReduceMotion, v => ui.ReduceMotion = v)))
-            .Add("Combat", Page(
+            .Add("HUD", Page(
                 new ToggleSetting("Damage numbers", () => options.DamageNumbers, v => options.DamageNumbers = v),
                 new ToggleSetting("Nameplates", () => options.Nameplates, v => options.Nameplates = v),
-                new ToggleSetting("Quest tracker", () => options.QuestTracker, v => options.QuestTracker = v)))
+                new ToggleSetting("Quest tracker", () => options.QuestTracker, v => options.QuestTracker = v),
+                new ToggleSetting("Compass", () => options.Compass, v => options.Compass = v),
+                new ToggleSetting("Minimap", () => options.Minimap, v => options.Minimap = v),
+                new ToggleSetting("Turn the minimap with the view", () => options.MapTurns, v => options.MapTurns = v)))
             .Add("Audio", Page(
                 new SliderSetting("Everything", () => options.MasterVolume, v => options.MasterVolume = v),
                 new SliderSetting("Music", () => options.MusicVolume, v => options.MusicVolume = v),
@@ -37,8 +41,9 @@ public sealed class SettingsScreen : Screen
             {
                 (_panel = new Column
                 {
-                    Anchor = Anchors.Center, Offset = new(0f, -20f), Width = 1040f, Height = 660f, MaxSize = new(ui.Root.Box.Width * 0.94f, ui.Root.Box.Height * 0.86f),
-                    Look = t => t.Panel, Padding = (44f, 36f), Gap = 22f,
+                    Anchor = Anchors.Center, Offset = new(0f, -20f), Width = 1040f, Height = 660f,
+                    MaxSize = new(ui.Root.Box.Width * 0.94f, ui.Root.Box.Height * 0.86f),
+                                        Look = t => t.Panel, Padding = (44f, 36f), Gap = 22f,
                     Children =
                     {
                         new Label("Settings", t => t.Title with { Size = 48f }),

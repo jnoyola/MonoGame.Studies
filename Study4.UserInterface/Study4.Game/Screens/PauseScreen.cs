@@ -23,19 +23,21 @@ public sealed class PauseScreen : Screen
                             Gap = 2f,
                             Children =
                             {
-                                new Label("PAUSED", t => t.Caption) { Color = t => t.Accent },
-                                new Label("The Ember Tide", t => t.Title),
+                                new Label("PAUSED", t => t.Caption) { Color = t => t.SceneAccent },
+                                new Label("Study 4", t => t.Title),
                             },
                         },
                         (_menu = new Column
                         {
-                            Width = 440f, Gap = 12f,
+                            Width = 440f, Gap = 12f, Wraps = true,
                             Children =
                             {
                                 new Button("Resume", Close, "crossed-swords"),
-                                new Button("Inventory", menus.OpenInventory, "backpack"),
+                                new Button("Equipment", () => menus.Open(BookPage.Equipment), "breastplate"),
+                                new Button("Inventory", () => menus.Open(BookPage.Inventory), "backpack"),
+                                new Button("Map", () => menus.Open(BookPage.Map), "compass"),
                                 new Button("Settings", menus.OpenSettings, "cog"),
-                                new Button("Quit", () => Ui!.Screens.Open(new ConfirmScreen("Leave the fight?", "Progress since the last campfire will be lost.", "Quit", menus.Quit)), "exit-door"),
+                                new Button("Quit", () => AskToQuit(menus), "exit-door"),
                             },
                         }),
                     },
@@ -44,6 +46,9 @@ public sealed class PauseScreen : Screen
             },
         });
     }
+
+    private void AskToQuit(GameMenus menus) =>
+        Ui!.Screens.Open(new ConfirmScreen("Leave the fight?", "Progress since the last campfire will be lost.", "Quit", menus.Quit));
 
     public override void OnOpened()
     {
@@ -57,9 +62,10 @@ public sealed class ConfirmScreen : Screen
 {
     private readonly Element _box;
 
-    public ConfirmScreen(string title, string text, string yes, Action onYes)
+    public ConfirmScreen(string title, string text, string yes, Action onYes, string no = "Stay")
     {
-        var no = new Button("Stay", Close) { Width = Size.Grow(), Justify = Justify.Center };
+        IsDialog = true;
+        FirstFocus = new Button(no, Close) { Width = Size.Grow(), Justify = Justify.Center };
         Children.Add(_box = new Column
         {
             Anchor = Anchors.Center, Width = 620f, Look = t => t.Panel, Padding = 38f, Gap = 14f,
@@ -70,11 +76,10 @@ public sealed class ConfirmScreen : Screen
                 new Row
                 {
                     Gap = 14f, Padding = new Edges(0f, 18f, 0f, 0f),
-                    Children = { no, new Button(yes, onYes) { Width = Size.Grow(), Justify = Justify.Center } },
+                    Children = { FirstFocus, new Button(yes, () => { Close(); onYes(); }) { Width = Size.Grow(), Justify = Justify.Center } },
                 },
             },
         });
-        FirstFocus = no;
     }
 
     public override void OnOpened()

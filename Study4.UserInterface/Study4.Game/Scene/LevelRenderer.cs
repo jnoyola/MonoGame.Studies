@@ -3,7 +3,7 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Study4.Game.Scene;
 
-/// <summary>Draws the course's static geometry, lit by one directional sun and ambient light, with distance fog.</summary>
+/// <summary>Draws static level geometry, lit by one directional sun and ambient light, with distance fog.</summary>
 public sealed class LevelRenderer
 {
     private readonly StaticMesh _mesh;

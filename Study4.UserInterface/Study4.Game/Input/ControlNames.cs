@@ -54,6 +54,8 @@ public static class ControlNames
                 Keys.Escape => "Esc",
                 Keys.Back => "Backspace",
                 Keys.OemTilde => "`",
+                Keys.OemPlus => "+",
+                Keys.OemMinus => "−",
                 _ => key.ToString(),
             };
         }

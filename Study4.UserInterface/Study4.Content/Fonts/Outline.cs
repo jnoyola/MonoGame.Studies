@@ -14,7 +14,6 @@ public sealed class Outline
     private Vector2 _start, _pen;
     private bool _open;
 
-    public Vector2 Pen => _pen;
     public bool IsEmpty => Segments.Count == 0;
 
     public void MoveTo(Vector2 p)

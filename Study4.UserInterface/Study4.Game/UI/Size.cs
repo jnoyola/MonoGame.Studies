@@ -26,6 +26,8 @@ public enum Flow : byte
     Column,
     /// <summary>In rows of <see cref="Element.Columns"/>, every cell as wide as the others.</summary>
     Grid,
+    /// <summary>In a row that goes on below when it is full, as words do. The gap is between those in a row.</summary>
+    Wrap,
 }
 
 /// <summary>Where children go across the flow.</summary>

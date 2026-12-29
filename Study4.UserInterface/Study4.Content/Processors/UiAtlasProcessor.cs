@@ -8,8 +8,8 @@ using Study4.ContentFramework.Models;
 namespace Study4.Content.Processors;
 
 /// <summary>
-/// Packs font faces and SVG icons into one texture of signed distance fields: each face a page in its own
-/// colour channel, the icons in the last.
+/// Packs font faces and SVG icons into one texture of signed distance fields: the faces share three colour
+/// channels, and the icons have the last. Materials are packed a channel each, into textures of their own.
 /// </summary>
 [ContentProcessor(DisplayName = "UI Atlas - MonoGame.Studies")]
 public class UiAtlasProcessor : ContentProcessor<UiAtlasDescription, UiAtlasContent>
@@ -21,15 +21,14 @@ public class UiAtlasProcessor : ContentProcessor<UiAtlasDescription, UiAtlasCont
 
     public override UiAtlasContent Process(UiAtlasDescription input, ContentProcessorContext context)
     {
-        if (input.Faces.Length > 3)
-            throw new InvalidContentException("A UI atlas holds three faces and the icons: one per colour channel.");
         var pixels = new byte[input.Size * input.Size * 4];
         var faces = new FontFace[input.Faces.Length];
+        var pages = new[] { new Page(input.Size, pixels, 0), new Page(input.Size, pixels, 1), new Page(input.Size, pixels, 2) };
         for (int f = 0; f < faces.Length; ++f)
         {
             var file = Path.GetFullPath(Path.Combine(input.Folder, input.Faces[f].File));
             context.AddDependency(file);
-            faces[f] = BuildFace(input.Faces[f].Name, new TrueTypeFont(File.ReadAllBytes(file)), input, new Page(input.Size, pixels, f));
+            faces[f] = BuildFace(input.Faces[f].Name, new TrueTypeFont(File.ReadAllBytes(file)), input, pages[f % 3]);
         }
 
         var icons = new Dictionary<string, AtlasGlyph>();
@@ -49,8 +48,10 @@ public class UiAtlasProcessor : ContentProcessor<UiAtlasDescription, UiAtlasCont
             };
         }
 
+        var (names, materials) = MaterialPacker.Pack(Path.Combine(input.Folder, input.Materials), context);
         return new UiAtlasContent
         {
+            MaterialNames = names, Materials = materials,
             Size = input.Size, Pixels = pixels, Spread = input.Spread, EmSize = input.EmSize, IconSize = input.IconSize,
             Faces = faces, Icons = icons,
         };

@@ -102,7 +102,9 @@ public static class SvgPath
         outline.Close();
     }
 
-    /// <summary>An elliptical arc by its end points, turned into its centre and angles (SVG 1.1, appendix F.6).</summary>
+    /// <summary>
+    /// An elliptical arc by its end points, turned into its centre and angles (SVG 1.1, appendix F.6).
+    /// </summary>
     private static void Arc(Outline outline, Vector2 from, Vector2 radii, float rotationDegrees, bool large, bool sweep, Vector2 to)
     {
         var rx = MathF.Abs(radii.X);

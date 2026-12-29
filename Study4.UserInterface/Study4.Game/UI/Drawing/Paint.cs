@@ -23,6 +23,30 @@ public readonly record struct Shadow(Color Color, float Blur, float OffsetY = 0f
         MathHelper.Lerp(a.Blur, b.Blur, t), MathHelper.Lerp(a.OffsetY, b.OffsetY, t), MathHelper.Lerp(a.Spread, b.Spread, t));
 }
 
+public enum CornerShape : byte { Round, Cut, Scooped }
+
+/// <summary>
+/// What a box seems to be made of: a greyscale tile over its colours, wear at its edge, and light on its
+/// border. All of it is the pixel shader's work on the same quad, so it costs no draw call. Lengths are in UI units.
+/// </summary>
+/// <param name="Material">A picture in Assets/Materials, by its file's name.</param>
+/// <param name="Strength">How far the tile lightens and darkens the colours, 0 to 1.</param>
+/// <param name="Tile">The side of one repeat.</param>
+public readonly record struct Finish(string Material, float Strength, float Tile = 320f)
+{
+    /// <summary>How far the edge is worn away, at most: torn paper, a dry brush.</summary>
+    public float Ragged { get; init; }
+    /// <summary>How dark it gets towards the edge, 0 to 1.</summary>
+    public float Burn { get; init; }
+    /// <summary>Light and shadow on the border, 0 to 1, as if it stood up from the box.</summary>
+    public float Bevel { get; init; }
+    /// <summary>The tile drifts, like smoke.</summary>
+    public bool Flows { get; init; }
+}
+
+/// <summary>An icon in each corner of a box, turned to fit it. The file is drawn for the top left one.</summary>
+public readonly record struct Ornament(string Icon, float Size, Fill Fill, float Inset = 0f);
+
 /// <summary>How a box is drawn: everything but where.</summary>
 public struct BoxPaint
 {
@@ -30,6 +54,11 @@ public struct BoxPaint
     public Color Border;
     public float BorderWidth;
     public Corners Radius;
+    public CornerShape Corner;
+    public Finish Finish;
+    /// <summary>A thin second line this far inside the box; 0 for none.</summary>
+    public float InnerLine;
+    public Ornament Ornament;
     public Shadow Shadow;
     /// <summary>Blurs the scene behind the box, with the fill as its tint.</summary>
     public bool Glass;
@@ -42,6 +71,11 @@ public struct BoxPaint
         Radius = t < 0.5f ? a.Radius : b.Radius,
         Shadow = Shadow.Lerp(a.Shadow, b.Shadow, t),
         Glass = a.Glass || b.Glass,
+        // A state changes a box's colours, not what it is made of.
+        Corner = a.Corner,
+        Finish = a.Finish,
+        InnerLine = a.InnerLine,
+        Ornament = a.Ornament,
     };
 }
 
@@ -69,7 +103,10 @@ public static class Paint
     public static Color Alpha(this Color color, float alpha) =>
         new(color.R, color.G, color.B, (byte)MathF.Round(Math.Clamp(alpha, 0f, 1f) * color.A));
 
-    /// <summary>Blends two colours; one that is fully transparent takes the other's hue, so fades don't pass through black.</summary>
+    /// <summary>
+    /// Blends two colours; one that is fully transparent takes the other's hue, so fades don't pass through
+    /// black.
+    /// </summary>
     public static Color Mix(Color a, Color b, float t)
     {
         if (t <= 0f) return a;

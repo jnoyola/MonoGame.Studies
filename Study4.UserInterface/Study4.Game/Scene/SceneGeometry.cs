@@ -20,13 +20,15 @@ public struct VertexPositionNormalColor(Vector3 position, Vector3 normal, Color 
 }
 
 /// <summary>
-/// Builds static level geometry from boxes and ground tiles, once, into a vertex-coloured mesh.
+/// Builds static level geometry from boxes, cones and quads, once, into a vertex-coloured mesh.
 /// </summary>
 public sealed class SceneGeometryBuilder
 {
     private readonly List<VertexPositionNormalColor> _vertices = [];
 
-    /// <summary>A quad seen from the side <paramref name="outward"/> points to; its corners in order around it.</summary>
+    /// <summary>
+    /// A quad seen from the side <paramref name="outward"/> points to; its corners in order around it.
+    /// </summary>
     public void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward, Color color)
     {
         AddTriangle(a, b, c, outward, color);
@@ -42,22 +44,6 @@ public sealed class SceneGeometryBuilder
         _vertices.Add(new(a, normal, color));
         _vertices.Add(new(c, normal, color));
         _vertices.Add(new(b, normal, color));
-    }
-
-    /// <summary>A ground of square tiles in two shades: a texture for judging speed, as motion needs.</summary>
-    public void AddCheckerGround(float halfSize, float tile, Color light, Color dark)
-    {
-        var tiles = (int)(halfSize * 2f / tile);
-        for (int z = 0; z < tiles; ++z)
-        {
-            for (int x = 0; x < tiles; ++x)
-            {
-                var x0 = -halfSize + x * tile;
-                var z0 = -halfSize + z * tile;
-                AddQuad(new(x0, 0f, z0), new(x0 + tile, 0f, z0), new(x0 + tile, 0f, z0 + tile), new(x0, 0f, z0 + tile),
-                    Vector3.Up, ((x + z) & 1) == 0 ? light : dark);
-            }
-        }
     }
 
     /// <summary>A box standing on <paramref name="bottomCentre"/>, turned about +Y.</summary>
@@ -77,6 +63,20 @@ public sealed class SceneGeometryBuilder
         AddQuad(Corner(-1, -1, -1), Corner(-1, -1, 1), Corner(-1, 1, 1), Corner(-1, 1, -1), Axis(Vector3.Left), side);
         AddQuad(Corner(-1, -1, 1), Corner(1, -1, 1), Corner(1, 1, 1), Corner(-1, 1, 1), Axis(Vector3.Backward), side);
         AddQuad(Corner(-1, -1, -1), Corner(-1, 1, -1), Corner(1, 1, -1), Corner(1, -1, -1), Axis(Vector3.Forward), side);
+    }
+
+    /// <summary>A cone with flat sides: a tree, a hill, a roof.</summary>
+    /// <param name="rough">How uneven its foot is and how far its top leans, as a part of the radius.</param>
+    public void AddCone(Vector3 bottomCentre, float radius, float height, int sides, float turn, Color color, float rough = 0f)
+    {
+        var top = bottomCentre + new Vector3(MathF.Sin(turn * 5f) * rough * radius, height, MathF.Cos(turn * 3f) * rough * radius);
+        Vector3 Corner(int i)
+        {
+            var angle = turn + i * MathF.Tau / sides;
+            return bottomCentre + new Vector3(MathF.Sin(angle), 0f, MathF.Cos(angle)) * radius * (1f + rough * MathF.Sin(i % sides * 2.4f + turn * 7f));
+        }
+        for (int i = 0; i < sides; ++i)
+            AddTriangle(Corner(i), Corner(i + 1), top, (Corner(i) + Corner(i + 1)) * 0.5f - bottomCentre + Vector3.Up * 0.01f, color);
     }
 
     public StaticMesh BuildMesh(GraphicsDevice device) => new(device, _vertices);

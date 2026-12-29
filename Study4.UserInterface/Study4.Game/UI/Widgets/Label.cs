@@ -33,6 +33,12 @@ public class Label : Element
     public Label(string text) => Text = text;
     public Label(string text, Func<Theme, TextStyle> type) => (Text, Type) = (text, type);
 
+    /// <summary>
+    /// Holds a width that grows with the player's text size but not with the text, for numbers that change:
+    /// what is beside them stays still.
+    /// </summary>
+    public Label Wide(float width) => this.Bind(() => Ui!.TextScale, (l, scale) => l.Width = width * scale);
+
     public ReadOnlySpan<char> Characters => _text.AsSpan(0, _length);
 
     public string Text { get => new(_text, 0, _length); set => Set(value.AsSpan()); }

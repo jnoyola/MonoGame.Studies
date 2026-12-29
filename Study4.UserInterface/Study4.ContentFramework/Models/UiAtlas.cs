@@ -4,12 +4,15 @@ using Microsoft.Xna.Framework.Graphics;
 namespace Study4.ContentFramework.Models;
 
 /// <summary>
-/// Every font face and icon the UI draws, as signed distance fields in one texture. Each face, and the
-/// icon set, is a page in its own colour channel, so text of any weight and icons share a draw call.
+/// Every font face, icon and material the UI draws. Faces and icons are signed distance fields in the channels
+/// of one texture, so text of any weight and icons share a draw call.
 /// </summary>
 public sealed class UiAtlas
 {
-    /// <summary>Distances, one page per channel: 0.5 is the outline, 0 and 1 are <see cref="Spread"/> texels outside and inside.</summary>
+    /// <summary>
+    /// Distances, one page per channel: 0.5 is the outline, 0 and 1 are <see cref="Spread"/> texels outside and
+    /// inside.
+    /// </summary>
     public required Texture2D Texture;
     /// <summary>How far the field reaches either side of the outline, in texels.</summary>
     public required float Spread;
@@ -18,8 +21,32 @@ public sealed class UiAtlas
     public required FontFace[] Faces;
     public required Dictionary<string, AtlasGlyph> Icons;
 
-    public FontFace Face(string name) => Array.Find(Faces, f => f.Name == name)
-        ?? throw new KeyNotFoundException($"The UI atlas has no font face '{name}'.");
+    /// <summary>Textures of materials, always this many, with one material in each channel.</summary>
+    public const int MaterialTextures = 2;
+    /// <summary>Greyscale tiles that repeat: grain, scratches, leather. Middle grey leaves a colour as it is.</summary>
+    public required Texture2D[] Materials;
+    public required string[] MaterialNames;
+
+    /// <summary>A material's number, from 1.</summary>
+    public int Material(string name)
+    {
+        for (int i = 0; i < MaterialNames.Length; ++i)
+        {
+            if (MaterialNames[i] == name)
+                return i + 1;
+        }
+        throw new KeyNotFoundException($"The UI atlas has no material '{name}'.");
+    }
+
+    public FontFace Face(string name)
+    {
+        foreach (var face in Faces)
+        {
+            if (face.Name == name)
+                return face;
+        }
+        throw new KeyNotFoundException($"The UI atlas has no font face '{name}'.");
+    }
 
     public AtlasGlyph Icon(string name) => Icons.TryGetValue(name, out var icon) ? icon
         : throw new KeyNotFoundException($"The UI atlas has no icon '{name}'.");

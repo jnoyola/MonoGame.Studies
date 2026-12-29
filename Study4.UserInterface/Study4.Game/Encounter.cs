@@ -13,11 +13,20 @@ public sealed class Unit(string name, int level, int maxHealth)
     public float HealthPart => Health / (float)MaxHealth;
 }
 
+/// <summary>A spell of the hero's. A negative power heals; the colours are the top and bottom of its icon.</summary>
 public sealed record Ability(string Name, string Icon, float Cooldown, int Cost, int Power, uint Top, uint Bottom)
 {
+    /// <summary>A third of it reaches the other opponents too.</summary>
+    public bool Spreads { get; init; }
+    /// <summary>Seconds until it can be used again.</summary>
     public float Remaining { get; set; }
     /// <summary>Counts its casts, so the UI can answer each one.</summary>
     public int Casts { get; set; }
+    /// <summary>
+    /// Counts the player's tries that came to nothing: it was recharging, there was too little mana, or nobody
+    /// to hit.
+    /// </summary>
+    public int Refusals { get; set; }
 }
 
 /// <summary>A blessing or a curse on the hero, for a time.</summary>
@@ -39,6 +48,7 @@ public readonly record struct Hit(int Target, int Amount, HitKind Kind);
 public sealed class Encounter
 {
     private const float ManualTime = 4f;    // how long the fight waits for the player after a key press
+    private const int Mend = 4;             // in Abilities, which go from the weakest attack to the strongest before it
 
     private readonly Random _random = new(4);
     private float _manual, _autoCast = 0.6f, _enemyAttack = 1.2f;
@@ -51,7 +61,7 @@ public sealed class Encounter
         new("Hollow Raider", 23, 6100),
         new("Violet Acolyte", 24, 5200),
     ];
-    public int MaxMana = 1800;
+    public const int MaxMana = 1800;
     public float Mana = 1500f;
     public int Target;
     public int Gold = 12480;
@@ -62,8 +72,8 @@ public sealed class Encounter
     [
         new("Fireball", "fireball", 2.4f, 90, 840, 0xFF9A4D, 0xB8321F),
         new("Ice Lance", "ice-spear", 5f, 140, 1120, 0x8FD8FF, 0x2E6BC4),
-        new("Storm Call", "lightning-storm", 9f, 260, 1650, 0xB49BFF, 0x5236B8),
-        new("Earthbreaker", "earth-crack", 14f, 320, 2100, 0xE0B36A, 0x7A4A20),
+        new("Storm Call", "lightning-storm", 9f, 260, 1650, 0xB49BFF, 0x5236B8) { Spreads = true },
+        new("Earthbreaker", "earth-crack", 14f, 320, 2100, 0xE0B36A, 0x7A4A20) { Spreads = true },
         new("Mend", "healing", 11f, 220, -900, 0x9BEB9A, 0x2F8A52),
     ];
 
@@ -78,6 +88,18 @@ public sealed class Encounter
     [
         ("gems", "Cinder Opal"), ("coins", "340 gold"), ("scroll-unfurled", "Torn Edict"), ("potion-ball", "Cloudy Tonic"), ("key", "Barrow Key"),
     ];
+
+    /// <summary>Which opponents are up, a bit for each.</summary>
+    public int Standing
+    {
+        get
+        {
+            var standing = 0;
+            for (int i = 0; i < Enemies.Length; ++i)
+                standing |= Enemies[i].Alive ? 1 << i : 0;
+            return standing;
+        }
+    }
 
     public Unit TargetUnit => Enemies[Target];
 
@@ -118,10 +140,11 @@ public sealed class Encounter
         if (_manual > 0f || _autoCast > 0f)
             return;
         _autoCast = 0.85f;
-        // Heal when hurt, or else the strongest that is ready.
-        if (Hero.HealthPart < 0.55f && TryCast(4))
+        // Heal when hurt, or else the strongest that is ready. The first is left to the player, so one is always
+        // there to try.
+        if (Hero.HealthPart < 0.55f && TryCast(Mend))
             return;
-        for (int i = 3; i >= 0; --i)
+        for (int i = Mend - 1; i >= 1; --i)
         {
             if (TryCast(i))
                 return;
@@ -132,7 +155,10 @@ public sealed class Encounter
     public bool Cast(int index)
     {
         _manual = ManualTime;
-        return TryCast(index);
+        var cast = TryCast(index);
+        if (!cast)
+            ++Abilities[index].Refusals;
+        return cast;
     }
 
     private bool TryCast(int index)
@@ -147,14 +173,14 @@ public sealed class Encounter
         {
             var healed = Math.Min(Hero.MaxHealth - Hero.Health, -ability.Power + _random.Next(200));
             Hero.Health += healed;
-            OnHit?.Invoke(new Hit(-1, healed, HitKind.Heal));
+            if (healed > 0)
+                OnHit?.Invoke(new Hit(-1, healed, HitKind.Heal));
             return true;
         }
         Strike(Target, ability.Power);
-        // The storm and the quake reach everyone.
-        for (int i = 0; index >= 2 && i < Enemies.Length; ++i)
+        for (int i = 0; i < Enemies.Length; ++i)
         {
-            if (i != Target && Enemies[i].Alive)
+            if (ability.Spreads && i != Target && Enemies[i].Alive)
                 Strike(i, ability.Power / 3);
         }
         return true;

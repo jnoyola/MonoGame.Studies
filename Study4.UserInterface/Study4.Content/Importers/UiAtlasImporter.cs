@@ -3,8 +3,10 @@ using Microsoft.Xna.Framework.Content.Pipeline;
 
 namespace Study4.Content.Importers;
 
-/// <summary>What a .uiatlas file says: the faces and the icon folder to pack, and how finely.</summary>
-public sealed record UiAtlasDescription(int Size, int EmSize, int IconSize, int Spread, UiAtlasFace[] Faces, string Icons)
+/// <summary>
+/// What a .uiatlas file says: the faces and the folders of icons and materials to pack, and how finely.
+/// </summary>
+public sealed record UiAtlasDescription(int Size, int EmSize, int IconSize, int Spread, UiAtlasFace[] Faces, string Icons, string Materials)
 {
     /// <summary>The folder the description's paths start from.</summary>
     public string Folder { get; init; } = "";

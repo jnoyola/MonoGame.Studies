@@ -34,6 +34,16 @@ public abstract class Setting : Row
         Focusable = true;
         Children.Add(new Label(name) { Width = Size.Grow() });
     }
+
+    /// <summary>Steps the value down (-1) or up (1).</summary>
+    protected abstract void Move(int by);
+
+    protected internal override bool OnNavigate(Point direction)
+    {
+        if (direction.X != 0)
+            Move(direction.X);
+        return direction.X != 0;
+    }
 }
 
 /// <summary>A value picked by dragging, or in steps with left and right.</summary>
@@ -46,11 +56,13 @@ public sealed class SliderSetting : Setting
     private float _value;
 
     /// <summary>Reads the value from the game and writes it back, so nothing else can fall out of step.</summary>
-    public SliderSetting(string name, Func<float> get, Action<float> set, float min = 0f, float max = 1f, float step = 0.05f, string format = "P0") : base(name)
+    public SliderSetting(string name, Func<float> get, Action<float> set, float min = 0f, float max = 1f, float step = 0.05f,
+        string format = "P0") : base(name)
     {
         (_set, _min, _max, _step) = (set, min, max, step);
-        _track = new Element { Width = ControlWidth - 90f, Height = 30f, Children = { (_bar = new SliderTrack { Width = Size.Grow(), Height = Size.Grow() }) } };
-        var number = new Label("", t => t.Strong with { Tabular = true }) { Width = 70f, AlignText = 1f };
+        _bar = new SliderTrack { Width = Size.Grow(), Height = Size.Grow() };
+        _track = new Element { Width = ControlWidth - 90f, Height = 30f, Children = { _bar } };
+        var number = new Label("", t => t.Strong with { Tabular = true }) { AlignText = 1f }.Wide(70f);
         Children.Add(_track);
         Children.Add(number);
         this.Bind(get, (_, value) =>
@@ -61,12 +73,7 @@ public sealed class SliderSetting : Setting
         });
     }
 
-    protected internal override bool OnNavigate(Point direction)
-    {
-        if (direction.X != 0)
-            Change(_value + direction.X * _step);
-        return direction.X != 0;
-    }
+    protected override void Move(int by) => Change(_value + by * _step);
 
     protected internal override void OnPointerDown(Vector2 at)
     {
@@ -106,7 +113,7 @@ public sealed class ToggleSetting : Setting
 
     public ToggleSetting(string name, Func<bool> get, Action<bool> set) : base(name)
     {
-        var state = new Label("", t => t.Strong) { Width = 60f, AlignText = 1f, Color = t => t.InkMuted };
+        var state = new Label("", t => t.Strong) { AlignText = 1f, Color = t => t.InkMuted }.Wide(60f);
         var knob = new Switch { Width = 58f, Height = 30f };
         Children.Add(state);
         Children.Add(knob);
@@ -118,14 +125,9 @@ public sealed class ToggleSetting : Setting
         });
     }
 
-    protected override void OnClicked() => _flip();
+    protected override void Move(int by) => _flip();
 
-    protected internal override bool OnNavigate(Point direction)
-    {
-        if (direction.X != 0)
-            _flip();
-        return direction.X != 0;
-    }
+    protected override void OnClicked() => _flip();
 
     /// <summary>The sliding switch: <see cref="Element.Selected"/> is on.</summary>
     private sealed class Switch : Element
@@ -168,7 +170,13 @@ public sealed class ChoiceSetting : Setting
         var value = new Label("", t => t.Strong) { Width = Size.Grow(), AlignText = 0.5f };
         var dots = new Row { Gap = 6f, Justify = Justify.Center };
         foreach (var _ in names)
-            dots.Children.Add(new Element { Width = 16f, Height = 4f, Look = t => t.Track with { BorderWidth = 0f, Fill = t.InkMuted.Alpha(0.35f), Selected = new() { Fill = t.Accent } } });
+        {
+            dots.Children.Add(new Element
+            {
+                Width = 16f, Height = 4f,
+                Look = t => t.Track with { BorderWidth = 0f, Fill = t.InkMuted.Alpha(0.35f), Selected = new() { Fill = t.Accent } },
+            });
+        }
         _picker = new Row
         {
             Width = ControlWidth, Gap = 8f,
@@ -188,13 +196,6 @@ public sealed class ChoiceSetting : Setting
         });
     }
 
-    protected internal override bool OnNavigate(Point direction)
-    {
-        if (direction.X != 0)
-            Move(direction.X);
-        return direction.X != 0;
-    }
-
     protected override void OnClicked()
     {
         // A pointer on the left half goes back.
@@ -202,7 +203,7 @@ public sealed class ChoiceSetting : Setting
         Move(Ui!.Input.HasPointer && rect.Contains(Ui.Input.Pointer) && Ui.Input.Pointer.X < rect.Centre.X ? -1 : 1);
     }
 
-    private void Move(int by) => _set((_get() + by + _count) % _count);
+    protected override void Move(int by) => _set((_get() + by + _count) % _count);
 }
 
 /// <summary>A row of tabs over the page each one shows.</summary>
@@ -288,6 +289,12 @@ public sealed class ScrollView : Element
 
     private float Range => MathF.Max(0f, Content.Box.Height + Padding.Vertical - Box.Height);
 
+    protected internal override bool OnWheel(float notches)
+    {
+        ScrollBy(-notches * 110f);
+        return true;
+    }
+
     public void ScrollBy(float units) => ScrollTo(_target + units);
 
     public void ScrollTo(float position)
@@ -319,7 +326,8 @@ public sealed class ScrollView : Element
         _shown += (_target - _shown) * (1f - MathF.Exp(-18f * dt));
         if (MathF.Abs(_target - _shown) < 0.25f)
             _shown = _target;
-        Content.Translate = new Vector2(0f, -_shown);
+        Content.Translate = Ui!.WholePixels(new Vector2(0f, -_shown));
+        InvalidatePaint();   // the bar
         return states || _shown != _target;
     }
 

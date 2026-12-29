@@ -284,7 +284,10 @@ public sealed class InputSystem(InputStore store)
 
     public bool GamepadConnected => _pad.IsConnected;
 
-    /// <summary>The pointer, for menus: where it is in the window, whether the left button is down, and the wheel's notches this frame.</summary>
+    /// <summary>
+    /// The pointer, for menus: where it is in the window, whether the left button is down, and the wheel's
+    /// notches this frame.
+    /// </summary>
     public Vector2 Pointer => new(_mouse.X, _mouse.Y);
     public bool PointerHeld => _mouse.LeftButton == ButtonState.Pressed;
     public float Wheel => _wheelRead ? (_mouse.ScrollWheelValue - _previousMouse.ScrollWheelValue) / 120f : 0f;

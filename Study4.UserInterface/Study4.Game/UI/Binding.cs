@@ -40,7 +40,10 @@ public static class BindingExtensions
     }
 }
 
-/// <summary>The bindings of every element in the UI, in no order: adding and removing cost the same however many there are.</summary>
+/// <summary>
+/// The bindings of every element in the UI, in no order: adding and removing cost the same however many there
+/// are.
+/// </summary>
 public sealed class BindingList
 {
     private Binding[] _items = new Binding[64];

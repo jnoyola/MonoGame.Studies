@@ -47,7 +47,27 @@ public class UiAtlasReader : ContentTypeReader<UiAtlas>
             var name = input.ReadString();
             icons[name] = ReadGlyph(input);
         }
-        return new UiAtlas { Texture = texture, Spread = spread, EmSize = emSize, IconSize = iconSize, Faces = faces, Icons = icons };
+
+        var materialNames = new string[input.ReadInt32()];
+        for (int i = 0; i < materialNames.Length; ++i)
+            materialNames[i] = input.ReadString();
+        var materials = new Texture2D[UiAtlas.MaterialTextures];
+        for (int i = 0; i < materials.Length; ++i)
+        {
+            var levels = input.ReadInt32();
+            for (int level = 0; level < levels; ++level)
+            {
+                var bytes = input.ReadBytes(input.ReadInt32());
+                var side = (int)MathF.Sqrt(bytes.Length / 4);
+                materials[i] ??= new Texture2D(device, side, side, true, SurfaceFormat.Color);
+                materials[i].SetData(level, null, bytes, 0, bytes.Length);
+            }
+        }
+        return new UiAtlas
+        {
+            MaterialNames = materialNames, Materials = materials,
+            Texture = texture, Spread = spread, EmSize = emSize, IconSize = iconSize, Faces = faces, Icons = icons,
+        };
     }
 
     private static AtlasGlyph ReadGlyph(ContentReader input) => new()

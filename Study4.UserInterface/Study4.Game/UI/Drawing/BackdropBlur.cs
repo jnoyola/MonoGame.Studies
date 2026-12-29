@@ -40,8 +40,10 @@ public sealed class BackdropBlur : IDisposable
             for (int i = 0; i <= Levels; ++i)
             {
                 _chain[i]?.Dispose();
+                // Not multisampled: on macOS, resolving a multisampled target every frame now and then stalled
+                // for a quarter of a second. The copy to the screen smooths the edges instead.
                 _chain[i] = new RenderTarget2D(_device, Math.Max(1, width >> i), Math.Max(1, height >> i), false,
-                    SurfaceFormat.Color, i == 0 ? DepthFormat.Depth24 : DepthFormat.None, i == 0 ? 4 : 0, RenderTargetUsage.DiscardContents);
+                    SurfaceFormat.Color, i == 0 ? DepthFormat.Depth24 : DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
             }
         }
         _device.SetRenderTarget(_chain[0]);
