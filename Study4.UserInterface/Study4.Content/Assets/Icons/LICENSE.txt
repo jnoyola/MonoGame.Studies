@@ -1,0 +1,14 @@
+Icons from https://game-icons.net, under Creative Commons Attribution 3.0 (CC BY 3.0,
+https://creativecommons.org/licenses/by/3.0/). Unmodified.
+
+Delapouite (https://delapouite.com):
+  backpack, bread, check-mark, coins, exit-door, gamepad, gauntlet, greaves, healing, health-potion, leather-armor,
+  mouse, person, ring, save, speaker, sword-brandish, trash-can
+Sbed (https://opengameart.org/content/95-game-icons):
+  helmet, shield
+Skoll:
+  pauldrons
+Made for this study:
+  arrow, chevron, corner-bracket, corner-filigree, corner-iron, map-pin, compass-rose
+Lorc (https://lorcblog.blogspot.com):
+  all the others

@@ -1,0 +1,19 @@
+{
+  "size": 2048,
+  "emSize": 64,
+  "iconSize": 108,
+  "spread": 8,
+  "faces": [
+    { "name": "Medium", "file": "Barlow-Medium.ttf" },
+    { "name": "Bold", "file": "Barlow-Bold.ttf" },
+    { "name": "Display", "file": "Marcellus-Regular.ttf" },
+    { "name": "Tech Medium", "file": "ChakraPetch-SemiBold.ttf" },
+    { "name": "Tech Bold", "file": "ChakraPetch-Bold.ttf" },
+    { "name": "Book Medium", "file": "CrimsonText-SemiBold.ttf" },
+    { "name": "Book Bold", "file": "CrimsonText-Bold.ttf" },
+    { "name": "Fell", "file": "IMFeENrm28P.ttf" },
+    { "name": "Blackletter", "file": "PirataOne-Regular.ttf" }
+  ],
+  "icons": "../Icons",
+  "materials": "../Materials"
+}
