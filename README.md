@@ -30,12 +30,13 @@ A series of studies in MonoGame. Building up game techniques and tools one step 
       <sub>Menus, HUD and text that scale to any screen and work with every input device</sub><br/><br/>
       <sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-4.1">4.1</a> Shapes and Text</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-4.2">4.2</a> Layout and Widgets</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-4.3">4.3</a> Screens and Input</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-4.4">4.4</a> Performance</sub>
     </td>
-    <!-- Future studies: one cell each, with the shared placeholder; the order isn't decided, so no number. -->
     <td align="center" valign="top" width="33%">
-      <sub>FUTURE STUDY</sub><br/><b>Combat</b><br/><br/>
-      <img src="Docs/Images/cover-future.png" width="260" alt="Coming soon"/><br/>
-      <sub>Melee and spells with targeting, hit reactions and enemies that fight back</sub>
+      <a href="Study5.Combat/README.md"><sub>STUDY 5</sub><br/><b>Combat</b></a><br/><br/>
+      <a href="Study5.Combat/README.md"><img src="Docs/Images/cover-5.png" width="260" alt="Study 5: Combat"/></a><br/>
+      <sub>Melee and spells with targeting, hit reactions and enemies that fight back</sub><br/><br/>
+      <sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-5.1">5.1</a> Basic Combat</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-5.2">5.2</a> Targeting</sub><br/><sub><a href="https://github.com/jnoyola/MonoGame.Studies/tree/study-5.3">5.3</a> Performance</sub>
     </td>
+    <!-- Future studies: one cell each, with the shared placeholder; the order isn't decided, so no number. -->
     <td align="center" valign="top" width="33%">
       <sub>FUTURE STUDY</sub><br/><b>Terrain</b><br/><br/>
       <img src="Docs/Images/cover-future.png" width="260" alt="Coming soon"/><br/>
@@ -53,9 +54,10 @@ dotnet run --project Study1.Animated3DCharacter/Study1.Game.DesktopGL
 dotnet run --project Study2.VisualEffects/Study2.Game.DesktopGL
 dotnet run --project Study3.PlayerController/Study3.Game.DesktopGL
 dotnet run --project Study4.UserInterface/Study4.Game.DesktopGL
+dotnet run --project Study5.Combat/Study5.Game.DesktopGL
 ```
 
 - MonoGame comes from NuGet, and each study's content (models, animations and shaders) builds on the first run, so there are no other tools to install.
 - `main` holds each study as finished. To see a study as it was at an earlier stage, check out that stage's branch, linked from the gallery and from each study's README.
 - Each study folder also has a solution file, for Visual Studio or Rider.
-- Tested on Windows; Study 4 so far only on macOS.
+- Tested on Windows; Studies 4 and 5 so far only on macOS.

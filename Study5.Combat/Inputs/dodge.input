@@ -1,0 +1,15 @@
+# Training (start with --training), seen from the side: a dodge back, one aside, one ahead, then a bolt
+f10 PadRightStick 1,0
+f42 PadRightStick 0,0
+f70 PadA down
+f74 PadA up
+f120 PadLeftStick 0,-1
+f122 PadA down
+f126 PadA up
+f130 PadLeftStick 0,0
+f170 PadLeftStick -1,0
+f172 PadA down
+f176 PadA up
+f180 PadLeftStick 0,0
+f230 PadRightShoulder down
+f234 PadRightShoulder up

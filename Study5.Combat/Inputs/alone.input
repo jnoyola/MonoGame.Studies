@@ -1,0 +1,27 @@
+# Alone (start with --alone): a chain and a heavy seen from two sides, then a dodge and a block
+f5 PadRightStick 1,0
+f50 PadRightStick 0,0
+f70 PadX down
+f74 PadX up
+f86 PadX down
+f90 PadX up
+f102 PadX down
+f106 PadX up
+f132 PadY down
+f136 PadY up
+f200 PadRightStick -1,0
+f228 PadRightStick 0,0
+f240 PadX down
+f244 PadX up
+f256 PadX down
+f260 PadX up
+f272 PadX down
+f276 PadX up
+f302 PadY down
+f306 PadY up
+f370 PadLeftStick 1,0
+f374 PadA down
+f378 PadA up
+f400 PadLeftStick 0,0
+f440 Q down
+f480 Q up

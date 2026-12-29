@@ -1,0 +1,13 @@
+# Training: a three-hit chain, then an overhead, at the dummy ahead
+f5 T down
+f8 T up
+f40 W down
+f86 W up
+f94 MouseLeft down
+f98 MouseLeft up
+f110 MouseLeft down
+f114 MouseLeft up
+f126 MouseLeft down
+f130 MouseLeft up
+f154 MouseRight down
+f157 MouseRight up

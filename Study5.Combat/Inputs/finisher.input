@@ -1,0 +1,7 @@
+# Training (start with --training): walk in, a full charge opens the dummy, then the finisher
+f20 W down
+f70 W up
+f80 MouseRight down
+f170 MouseRight up
+f215 MouseRight down
+f219 MouseRight up

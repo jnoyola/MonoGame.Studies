@@ -1,0 +1,14 @@
+# Training (start with --training): run ahead and aside, stand, then the chain and a heavy at the air
+f5 PadRightStick 1,0
+f24 PadRightStick 0,0
+f40 PadLeftStick 0,1
+f110 PadLeftStick 1,0
+f160 PadLeftStick 0,0
+f200 PadX down
+f204 PadX up
+f216 PadX down
+f220 PadX up
+f232 PadX down
+f236 PadX up
+f260 PadY down
+f264 PadY up
