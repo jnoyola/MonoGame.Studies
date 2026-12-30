@@ -10,6 +10,8 @@ Each decision below says what was chosen, why, and where the precedent comes fro
 
 **The fight never knows about its presentation.** It reports cues (hit, parry, telegraph), and effects, camera, sound and HUD each decide what to make of them. Source: Unreal's Gameplay Ability System separates gameplay cues the same way.
 
+**Definitions have IDs.** Fighters and moves are fixed definitions with an ID that stays the same when a name or a number changes, and what a fight changes is kept in components. Two definitions with the same ID are refused at load. The finisher is a move whose hit says so (`HitProfile.Finishing`), not one the systems recognise.
+
 **Moves are data.** A `MoveDefinition` holds the weapon's path, the windows (active, turning, cancels), the hit and what it chains into. Sources: Unreal's anim montages and notifies; fighting games' frame data.
 
 ## Weight

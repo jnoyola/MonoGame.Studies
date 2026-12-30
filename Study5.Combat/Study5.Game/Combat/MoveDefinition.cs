@@ -47,8 +47,10 @@ public sealed record ShotDefinition
 /// be cut short into what. Everything a designer tunes, and no behaviour; players and enemies use the
 /// same (Unreal's animation montages with notify windows; Street Fighter's startup, active, recovery).
 /// </summary>
-public sealed class MoveDefinition
+public sealed class MoveDefinition : IDefinition
 {
+    public required string Id { get; init; }
+    /// <summary>What it is called, for people: may change, or be shared.</summary>
     public required string Name;
     public required PoseKey[] Keys;
     /// <summary>

@@ -5,9 +5,14 @@ namespace Study5.Game.Combat;
 
 public enum WeaponKind : byte { Sword, Cleaver, Hammer, Staff }
 
-/// <summary>A kind of fighter: its body, what it fights with and how its brain plays. Shared data only.</summary>
-public sealed class FighterDefinition
+/// <summary>
+/// A kind of fighter: its body, what it fights with and how its brain plays. Shared data only; what one
+/// fighter is going through is in its components.
+/// </summary>
+public sealed class FighterDefinition : IDefinition
 {
+    public required string Id { get; init; }
+    /// <summary>What it is called, for people: may change, or be shared.</summary>
     public required string Name;
     public required CharacterSettings Movement;
     public WeaponKind Weapon;
