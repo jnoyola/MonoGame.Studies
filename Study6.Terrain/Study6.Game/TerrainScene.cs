@@ -241,17 +241,18 @@ public sealed class TerrainScene : IDisposable
         _lens.Draw(_targets, watered ? _targets.Watered : _targets.Scene, Frame, CameraWater);
     }
 
-    public void DrawStones(Stones stones)
+    /// <param name="alpha">How far the frame lies between the stones' last two steps, 0..1.</param>
+    public void DrawStones(Stones stones, float alpha)
     {
         _foliageEffect.Begin(Frame);
-        stones.Draw(_foliageEffect, Meshes, _foliageEffect.Technique("Plant"), Frame.Eye);
+        stones.Draw(_foliageEffect, Meshes, _foliageEffect.Technique("Plant"), Frame.Eye, alpha);
     }
 
-    public void DrawStoneShadows(Stones stones, int cascade)
+    public void DrawStoneShadows(Stones stones, float alpha, int cascade)
     {
         _foliageEffect.BeginShadow(Frame, Shadows.Matrices[cascade]);
         _foliageEffect["Inset"]?.SetValue(0f);
-        stones.Draw(_foliageEffect, Meshes, _foliageEffect.Technique("PlantShadow"), Frame.Eye);
+        stones.Draw(_foliageEffect, Meshes, _foliageEffect.Technique("PlantShadow"), Frame.Eye, alpha);
     }
 
     public void Dispose()

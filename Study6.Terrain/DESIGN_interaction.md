@@ -41,4 +41,4 @@ Everything that touches the ground: walking, swimming, stones, blasts and a scul
 
 **Holes** are cells of the edit layer with no ground. Only nodes that contain one use the shader that discards pixels. The brush can aim at the missing ground, so that a hole can be filled in again.
 
-**Stones** are spheres swept through the same collision. They bounce, roll with each surface's grip, sink slowly in water, and wake when the ground under them is dug away. They don't push each other; that would need a physics engine.
+**Stones** are spheres swept through the same collision. They bounce, roll with each surface's grip, sink slowly in water, and wake when the ground under them is dug away. They step 60 times a second and are drawn between steps, as the character is. They don't push each other; that would need a physics engine.

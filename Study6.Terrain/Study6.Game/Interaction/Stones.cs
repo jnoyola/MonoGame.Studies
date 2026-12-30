@@ -10,6 +10,8 @@ namespace Study6.Game.Interaction;
 public struct Stone
 {
     public Vector3 Position, Velocity;
+    /// <summary>One step earlier: frames draw between the two.</summary>
+    public Vector3 PreviousPosition;
     public float Radius, Age;
     /// <summary>Seconds after its first touch at which it bursts; 0 never does.</summary>
     public float Fuse;
@@ -49,7 +51,7 @@ public sealed class Stones : IDisposable
     {
         if (Count == Capacity)
             RemoveAt(0);
-        _stones[Count++] = new Stone { Position = from, Velocity = velocity, Radius = radius, Fuse = fuse };
+        _stones[Count++] = new Stone { Position = from, PreviousPosition = from, Velocity = velocity, Radius = radius, Fuse = fuse };
     }
 
     public void Clear() => Count = 0;
@@ -66,6 +68,7 @@ public sealed class Stones : IDisposable
         for (int i = 0; i < Count; ++i)
         {
             ref var s = ref _stones[i];
+            s.PreviousPosition = s.Position;
             s.Age += dt;
             var under = ground.Sample(s.Position.X, s.Position.Z);
             if (WaterHeight is not null && under.Depth > 0f)
@@ -148,19 +151,21 @@ public sealed class Stones : IDisposable
         }
     }
 
-    public void Draw(SceneEffect effect, PlantMeshes meshes, EffectTechnique technique, Vector3 eye)
+    /// <param name="alpha">How far the frame lies between the last two steps, 0..1.</param>
+    public void Draw(SceneEffect effect, PlantMeshes meshes, EffectTechnique technique, Vector3 eye, float alpha)
     {
         if (Count == 0)
             return;
         for (int i = 0; i < Count; ++i)
         {
             ref var s = ref _stones[i];
+            var at = Vector3.Lerp(s.PreviousPosition, s.Position, alpha);
             var hot = s.Fuse > 0f && s.Touched && MathF.Sin(s.Age * 30f) > 0f;
             _drawn[i] = new PlantInstance
             {
-                Position = s.Position - Vector3.Up * s.Radius * 0.35f,
+                Position = at - Vector3.Up * s.Radius * 0.35f,
                 Scale = s.Radius * 1.45f,
-                Turn = PlantInstance.PackTurn(s.Position.X * 0.8f + s.Position.Z, 0f, 0f),
+                Turn = PlantInstance.PackTurn(at.X * 0.8f + at.Z, 0f, 0f),
                 Tint = hot ? new Color(255, 120, 60) : s.Fuse > 0f ? new Color(90, 70, 70) : new Color(170, 165, 155),
                 Tip = Color.White,
             };
