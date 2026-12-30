@@ -1,15 +1,10 @@
+using Arch.Core;
 using Microsoft.Xna.Framework;
 using Study5.ContentFramework.Models;
 using Study5.Game.Animations;
 using Study5.Game.Combat;
 
 namespace Study5.Game.Presentation;
-
-/// <summary>A fighter entity's drawn self, from <see cref="VisualPool"/>.</summary>
-public struct Visual
-{
-    public FighterVisual Data;
-}
 
 /// <summary>A foot that stays where it stands until it has to step.</summary>
 public struct SteppingFoot
@@ -34,6 +29,8 @@ public struct ArmSwing
 public sealed class FighterVisual(Model model)
 {
     public FighterDefinition Definition = Roster.Hero;
+    /// <summary>The player's own fighter: lit, trailed and measured apart from the others.</summary>
+    public bool IsPlayer;
     public readonly SkeletonPose Pose = new(model);
     public AnimationState Animation;
     public bool Running;
@@ -83,9 +80,10 @@ public sealed class FighterVisual(Model model)
     public Matrix World, Weapon;
     public Vector3 RenderPosition;
 
-    public void Reset(FighterDefinition definition)
+    public void Reset(FighterDefinition definition, bool isPlayer = false)
     {
         Definition = definition;
+        IsPlayer = isPlayer;
         Animation = default;
         Running = FeetPlaced = Fallen = Backpedals = false;
         PoseWeight = FootWeight = HipYaw = Twist = TwistVelocity = Shudder = Flash = Age = 0f;
@@ -106,25 +104,45 @@ public sealed class FighterVisual(Model model)
     }
 }
 
-/// <summary>Visuals made at load and handed out as fighters come and go.</summary>
-public sealed class VisualPool(Model model, int count)
+/// <summary>
+/// Gives each fighter in the fight its drawn self: handed out from a pool the first time a fighter is seen,
+/// and taken back once its entity is gone. The fight itself doesn't know that it is drawn.
+/// </summary>
+public sealed class FighterVisuals
 {
-    private readonly Stack<FighterVisual> _free = Fill(model, count);
+    private readonly CombatStore _store;
+    private readonly Model _model;
+    private readonly Stack<FighterVisual> _free = new(CombatStore.MaxFighters);
+    private readonly Dictionary<Entity, FighterVisual> _shown = new(CombatStore.MaxFighters);
 
-    private static Stack<FighterVisual> Fill(Model model, int count)
+    public FighterVisuals(CombatStore store, Model model, int count)
     {
-        var stack = new Stack<FighterVisual>(CombatStore.MaxFighters);
+        _store = store;
+        _model = model;
         for (int i = 0; i < count; ++i)
-            stack.Push(new FighterVisual(model));
-        return stack;
+            _free.Push(new FighterVisual(model));
     }
 
-    public FighterVisual Take(FighterDefinition definition)
+    /// <summary>The drawn self of a fighter that exists, living or fallen.</summary>
+    public FighterVisual Of(Entity fighter)
     {
-        var visual = _free.Count > 0 ? _free.Pop() : new FighterVisual(model);
-        visual.Reset(definition);
+        if (_shown.TryGetValue(fighter, out var visual))
+            return visual;
+        visual = _free.Count > 0 ? _free.Pop() : new FighterVisual(_model);
+        visual.Reset(_store.World.Get<Fighter>(fighter).Definition, _store.IsPlayer(fighter));
+        _shown.Add(fighter, visual);
         return visual;
     }
 
-    public void Return(FighterVisual visual) => _free.Push(visual);
+    /// <summary>Takes back the visuals of fighters no longer in the fight.</summary>
+    public void ReleaseGone()
+    {
+        foreach (var (fighter, visual) in _shown)
+        {
+            if (_store.World.IsAlive(fighter))
+                continue;
+            _shown.Remove(fighter);   // allowed while going through a dictionary, unlike adding
+            _free.Push(visual);
+        }
+    }
 }

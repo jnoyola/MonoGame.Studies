@@ -101,6 +101,10 @@ public sealed class CombatStore : IDisposable
     public readonly HitEvent[] Hits = new HitEvent[MaxHits];
     public int HitCount;
 
+    /// <summary>This step's killing blows, from <see cref="Systems.DamageSystem"/>: how each of the fallen is thrown.</summary>
+    public readonly HitEvent[] Deaths = new HitEvent[MaxFighters];
+    public int DeathCount;
+
     /// <summary>Spells cast this step: made into entities once no query is running.</summary>
     public readonly Projectile[] Shots = new Projectile[MaxShots];
     public int ShotCount;

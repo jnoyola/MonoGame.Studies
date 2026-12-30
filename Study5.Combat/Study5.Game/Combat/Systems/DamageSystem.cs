@@ -13,10 +13,6 @@ public sealed class DamageSystem(CombatStore store)
     private readonly Entity[] _killed = new Entity[CombatStore.MaxFighters];
     private int _killedCount;
 
-    /// <summary>Fighters killed since last asked, with the blow that did it, for their ragdolls.</summary>
-    public readonly HitEvent[] Deaths = new HitEvent[CombatStore.MaxFighters];
-    public int DeathCount;
-
     public void Step()
     {
         for (int i = 0; i < store.HitCount; ++i)
@@ -131,8 +127,8 @@ public sealed class DamageSystem(CombatStore store)
             vitals.Health = 0f;
             if (_killedCount < _killed.Length)
                 _killed[_killedCount++] = hit.Victim;
-            if (DeathCount < Deaths.Length)
-                Deaths[DeathCount++] = hit;
+            if (store.DeathCount < store.Deaths.Length)
+                store.Deaths[store.DeathCount++] = hit;
         }
         store.AddCue(new Cue
         {

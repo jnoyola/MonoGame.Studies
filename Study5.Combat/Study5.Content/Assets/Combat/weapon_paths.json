@@ -1,0 +1,8 @@
+{
+  "model": "Models/duelist.glb",
+  "animations": "Models/duelist_anims.glb",
+  "cuts": {
+    "hero": ["slash", "backhand", "whirl", "finisher"],
+    "raider": ["raider_chop", "raider_sweep"]
+  }
+}

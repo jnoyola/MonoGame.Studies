@@ -14,7 +14,7 @@ namespace Study5.Game.Presentation;
 /// Draws every fighter entity: reads its simulation state between the last two steps, poses its visual, and
 /// draws body, weapon and shadow. Reads components and never writes them.
 /// </summary>
-public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Model model, Texture2D skin, FighterPoseSystem poses, StaticMesh[] weapons, Vector3 sun)
+public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, FighterVisuals visuals, Model model, Texture2D skin, FighterPoseSystem poses, StaticMesh[] weapons, Vector3 sun)
 {
     private const float TrailLife = 0.17f;
     private const float AlertDistance = 9f;
@@ -30,7 +30,7 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
         StencilPass = StencilOperation.Increment,
     };
 
-    private readonly QueryDescription _all = new QueryDescription().WithAll<Visual, Fighter, CharacterBody, PreviousBody, ActionState, LocalClock>();
+    private readonly QueryDescription _all = new QueryDescription().WithAll<Fighter, CharacterBody, PreviousBody, ActionState, LocalClock>();
     private readonly FighterVisual[] _drawn = new FighterVisual[CombatStore.MaxFighters];
     private int _count;
 
@@ -48,7 +48,7 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
             var entity = store.Fighters[i];
             if (!store.IsAlive(entity))
                 continue;
-            var visual = store.World.Get<Visual>(entity).Data;
+            var visual = visuals.Of(entity);
             ref var action = ref store.World.Get<ActionState>(entity);
             if (!Trails || action.Kind != ActionKind.Attack || action.Move is not { } move || !Cuts(move, action.Time))
             {
@@ -74,6 +74,7 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
     public void Pose(float alpha, float simulatedTime, float realTime)
     {
         _count = 0;
+        visuals.ReleaseGone();
         var hasPlayer = store.World.IsAlive(store.Player);
         var player = hasPlayer ? store.World.Get<CharacterBody>(store.Player).Position : Vector3.Zero;
         var nearest = float.MaxValue;
@@ -85,7 +86,7 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
 
         foreach (ref var chunk in store.World.Query(in _all).GetChunkIterator())
         {
-            var visuals = chunk.GetSpan<Visual>();
+            var isPlayer = chunk.Has<PlayerControlled>();
             var fighters = chunk.GetSpan<Fighter>();
             var bodies = chunk.GetSpan<CharacterBody>();
             var previous = chunk.GetSpan<PreviousBody>();
@@ -93,7 +94,7 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
             var clocks = chunk.GetSpan<LocalClock>();
             for (int i = 0; i < chunk.Count && _count < _drawn.Length; ++i)
             {
-                var visual = visuals[i].Data;
+                var visual = visuals.Of(chunk.Entity(i));
                 _drawn[_count++] = visual;
                 visual.Flash *= MathF.Exp(-15f * realTime);
                 visual.Trail.Update(simulatedTime, TrailLife);
@@ -105,7 +106,6 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
                 ref readonly var body = ref bodies[i];
                 ref readonly var was = ref previous[i].Value;
                 ref readonly var action = ref actions[i];
-                var isPlayer = fighters[i].Side == 0;
                 var frozen = clocks[i].Freeze > 0f;
                 var view = new FighterView
                 {
@@ -121,7 +121,7 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
                     ClipTime = MathHelper.Lerp(action.PreviousTime, action.Time, alpha),
                     StepAhead = StepAhead(in action),
                     Alert = !isPlayer || nearest < AlertDistance,
-                    Dt = frozen ? 0f : store.WitchTime > 0f && !isPlayer ? simulatedTime * CombatStore.WitchRate : simulatedTime,
+                    Dt = frozen ? 0f : store.WitchTime > 0f && fighters[i].Side != Side.Hero ? simulatedTime * CombatStore.WitchRate : simulatedTime,
                 };
                 poses.Update(visual, in view, realTime);
             }
@@ -205,7 +205,7 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
     public void AddTrails(VfxRenderer vfx)
     {
         for (int i = 0; i < _count; ++i)
-            vfx.Trail(_drawn[i].Trail, _drawn[i].Definition == Roster.Hero ? FeedbackSystem.HeroColor * 1.3f : FeedbackSystem.EnemyColor, TrailLife);
+            vfx.Trail(_drawn[i].Trail, _drawn[i].IsPlayer ? FeedbackSystem.HeroColor * 1.3f : FeedbackSystem.EnemyColor, TrailLife);
     }
 
     private void DrawModel()
@@ -218,20 +218,19 @@ public sealed class FighterRenderer(GraphicsDevice device, CombatStore store, Mo
         }
     }
 
-    /// <summary>One step of every falling body, and its fading away before it is removed.</summary>
+    /// <summary>After each step: one step of every falling body, and its fading away before it is removed.</summary>
     public void StepFallen(float dt)
     {
         foreach (ref var chunk in store.World.Query(in store.Fallen).GetChunkIterator())
         {
-            var visuals = chunk.GetSpan<Visual>();
-            var fighters = chunk.GetSpan<Fighter>();
+            var isPlayer = chunk.Has<PlayerControlled>();
             var clocks = chunk.GetSpan<LocalClock>();
             var dead = chunk.GetSpan<Dead>();
             for (int i = 0; i < chunk.Count; ++i)
             {
-                var visual = visuals[i].Data;
-                if (fighters[i].Side != 0)
-                    visual.Fade = MathHelper.Clamp((EncounterSystem.GoneAfter - dead[i].Age) / FadeTime, 0f, 1f);
+                var visual = visuals.Of(chunk.Entity(i));
+                if (!isPlayer)
+                    visual.Fade = MathHelper.Clamp((EncounterSystem.GoneAfter - (dead[i].Age - dt)) / FadeTime, 0f, 1f);
                 if (visual.Fallen)
                     visual.Ragdoll.Step(clocks[i].Freeze > 0f ? 0f : dt, Arena.Radius - 0.1f);
             }

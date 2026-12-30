@@ -403,7 +403,7 @@ public sealed class ActionSystem(CombatStore store)
             command.FaceRateDegrees = move.TurnRateDegrees;
         }
 
-        action.Pose = WeaponPath.Sample(move.Keys, in action.From, action.Time);
+        action.Pose = WeaponPath.Sample(move.Path, in action.From, action.Time);
 
         if (move.Finisher)
             Finish(in self, in action, move);

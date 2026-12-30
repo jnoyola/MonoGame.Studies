@@ -80,7 +80,7 @@ public sealed class FighterPoseSystem(FighterRig rig, AnimationSet animations, L
         // The weapon is drawn from the hand that ended up holding it.
         WeaponHold.Settle(rig, m, visual.Slant, visual.Definition.WeaponLength);
         visual.Weapon = WeaponHold.InHand(in m[rig.RightArm.End.Bone], in rig.RightFist, visual.Slant, visual.Turned) * visual.World;
-        if (visual.Definition == Roster.Hero)
+        if (visual.IsPlayer)
             Checks.Measure(m, visual, in view);
         visual.Pose.ComputeSkinning();
     }

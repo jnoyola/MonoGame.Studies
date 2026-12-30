@@ -11,7 +11,7 @@ namespace Study5.Game.Presentation;
 /// weight that isn't hit stop is decided here: sparks along the cut, a flash of light, the body's jolt, the
 /// camera, the sound and the number.
 /// </summary>
-public sealed class FeedbackSystem(CombatStore store, VfxStore vfx, CombatCamera camera, SoundBank sounds, DamageNumbers numbers, FighterPoseSystem poses)
+public sealed class FeedbackSystem(CombatStore store, FighterVisuals visuals, VfxStore vfx, CombatCamera camera, SoundBank sounds, DamageNumbers numbers, FighterPoseSystem poses)
 {
     public static readonly Vector3 HeroColor = new(0.75f, 1.15f, 1.9f);
     public static readonly Vector3 EnemyColor = new(2.0f, 0.75f, 0.3f);
@@ -205,7 +205,7 @@ public sealed class FeedbackSystem(CombatStore store, VfxStore vfx, CombatCamera
         Jolt(cue.Subject, cue.Direction, heavy ? 8f : 5f, heavy ? 0.15f : 0.09f, cue.Swing);
         if (store.World.IsAlive(cue.Subject))
         {
-            var visual = store.World.Get<Visual>(cue.Subject).Data;
+            var visual = visuals.Of(cue.Subject);
             visual.Flash = 1f;
             visual.FlashColor = cue.OnPlayer ? new Vector3(1.6f, 0.35f, 0.3f) : new Vector3(1.7f, 1.6f, 1.5f);
         }
@@ -229,12 +229,12 @@ public sealed class FeedbackSystem(CombatStore store, VfxStore vfx, CombatCamera
     {
         if (!store.World.IsAlive(blow.Victim))
             return;
-        var visual = store.World.Get<Visual>(blow.Victim).Data;
+        var visual = visuals.Of(blow.Victim);
         var definition = store.World.Get<Fighter>(blow.Victim).Definition;
         var mass = MathF.Sqrt(MathF.Max(1f, definition.Mass));
         var throwing = blow.Direction * (blow.Profile.Knockback * 0.75f + 1.5f) + blow.Swing * 2.2f + Vector3.Up * blow.Profile.Lift;
         // The player's last moments stay in view: thrown a little, not across the arena.
-        if (definition == Roster.Hero)
+        if (visual.IsPlayer)
             throwing *= 0.5f;
         poses.BeginFall(visual, definition.Scale, store.World.Get<CharacterBody>(blow.Victim).Velocity * 0.4f, throwing * MathF.Sqrt(blow.DamageScale) / mass, blow.Point);
     }
@@ -243,7 +243,7 @@ public sealed class FeedbackSystem(CombatStore store, VfxStore vfx, CombatCamera
     {
         if (!store.World.IsAlive(entity))
             return;
-        var visual = store.World.Get<Visual>(entity).Data;
+        var visual = visuals.Of(entity);
         var yaw = store.World.Get<CharacterBody>(entity).Yaw;
         // Which shoulder was struck turns the body: the swing's sideways part, as the victim sees it.
         var side = Vector3.Dot(swing, new Vector3(MathF.Cos(yaw), 0f, -MathF.Sin(yaw)));

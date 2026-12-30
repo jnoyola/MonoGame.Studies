@@ -12,6 +12,9 @@ public static class ReaderRegistry
         AddDefaultInstance<ModelReader>();
     }
 
+    /// <summary>For a reader that lives in another assembly, as with a game's own types.</summary>
+    public static void Add<T>() where T : ContentTypeReader, new() => AddDefaultInstance<T>();
+
     private static void AddDefaultInstance<T>() where T : ContentTypeReader, new()
     {
         var reader = new T();

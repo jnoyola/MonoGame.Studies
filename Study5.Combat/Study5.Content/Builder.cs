@@ -1,7 +1,9 @@
 using Microsoft.Xna.Framework.Content.Pipeline.Processors;
 using MonoGame.Framework.Content.Pipeline.Builder;
+using Study5.Content.Importers;
 using Study5.Content.Processors;
 using Study5.ContentFramework.Models;
+using Study5.Game.Combat;
 
 namespace Study5.Content;
 
@@ -50,32 +52,35 @@ public class Builder : ContentBuilder
             contentProcessor: new TextureProcessor { GenerateMipmaps = true, PremultiplyAlpha = false, ColorKeyEnabled = false, TextureFormat = TextureProcessorOutputFormat.DxtCompressed }
         );
 
+        var animations = new GlbAnimationSetProcessor
+        {
+            Animations =
+            [
+                new() { Name = "idle", WrapMode = WrapMode.Loop },
+                new() { Name = "run_forward", WrapMode = WrapMode.Loop },
+                new() { Name = "slash", WrapMode = WrapMode.Clamp },
+                new() { Name = "backhand", WrapMode = WrapMode.Clamp },
+                new() { Name = "overhead", WrapMode = WrapMode.Clamp },
+                new() { Name = "roll", WrapMode = WrapMode.Clamp },
+                new() { Name = "hit_reaction", WrapMode = WrapMode.Clamp },
+                new() { Name = "cast_right", WrapMode = WrapMode.Clamp },
+                new() { Name = "cast_left", WrapMode = WrapMode.Clamp },
+                new() { Name = "ground_slam", WrapMode = WrapMode.Clamp },
+                new() { Name = "hand_closed_left", WrapMode = WrapMode.Clamp },
+                new() { Name = "hand_closed_right", WrapMode = WrapMode.Clamp },
+            ],
+            AnimationLayerDefinitions =
+            [
+                new(AnimationLayer.Base),
+                new(AnimationLayer.Action),
+                new(AnimationLayer.AdditiveBase),
+            ],
+        };
+        content.Include("Models/duelist_anims.glb", contentProcessor: animations);
         content.Include(
-            "Models/duelist_anims.glb",
-            contentProcessor: new GlbAnimationSetProcessor
-            {
-                Animations =
-                [
-                    new() { Name = "idle", WrapMode = WrapMode.Loop },
-                    new() { Name = "run_forward", WrapMode = WrapMode.Loop },
-                    new() { Name = "slash", WrapMode = WrapMode.Clamp },
-                    new() { Name = "backhand", WrapMode = WrapMode.Clamp },
-                    new() { Name = "overhead", WrapMode = WrapMode.Clamp },
-                    new() { Name = "roll", WrapMode = WrapMode.Clamp },
-                    new() { Name = "hit_reaction", WrapMode = WrapMode.Clamp },
-                    new() { Name = "cast_right", WrapMode = WrapMode.Clamp },
-                    new() { Name = "cast_left", WrapMode = WrapMode.Clamp },
-                    new() { Name = "ground_slam", WrapMode = WrapMode.Clamp },
-                    new() { Name = "hand_closed_left", WrapMode = WrapMode.Clamp },
-                    new() { Name = "hand_closed_right", WrapMode = WrapMode.Clamp },
-                ],
-                AnimationLayerDefinitions =
-                [
-                    new(AnimationLayer.Base),
-                    new(AnimationLayer.Action),
-                    new(AnimationLayer.AdditiveBase),
-                ],
-            }
+            WeaponPaths.Asset + ".json",
+            contentImporter: new WeaponPathsImporter(),
+            contentProcessor: new WeaponPathsProcessor { Root = Parameters.RootedSourceDirectory, Animations = animations }
         );
         return content;
     }

@@ -2,12 +2,11 @@ using Arch.Core;
 using Microsoft.Xna.Framework;
 using Study5.Game.Characters;
 using Study5.Game.Combat.Systems;
-using Study5.Game.Presentation;
 
 namespace Study5.Game.Combat;
 
 /// <summary>Makes and removes fighter entities. Call only between queries: these move entities about in memory.</summary>
-public sealed class FighterFactory(CombatStore store, VisualPool visuals)
+public sealed class FighterFactory(CombatStore store)
 {
     private int _seed;
 
@@ -20,8 +19,7 @@ public sealed class FighterFactory(CombatStore store, VisualPool visuals)
             new ActionState { Pose = definition.Guard, PreviousPose = definition.Guard, From = definition.Guard },
             new FighterIntent(), body, new PreviousBody { Value = body }, new CharacterCommand(), new LocalClock(),
             new Vitals { Health = definition.Health, MaxHealth = definition.Health, Poise = definition.Poise, MaxPoise = definition.Poise },
-            new Knockback(), new Energy { Value = 1f, Max = 3f }, new LockOn(), new PlayerControlled(),
-            new Visual { Data = visuals.Take(definition) });
+            new Knockback(), new Energy { Value = 1f, Max = 3f }, new LockOn(), new PlayerControlled());
         return store.Player;
     }
 
@@ -40,8 +38,7 @@ public sealed class FighterFactory(CombatStore store, VisualPool visuals)
                 State = idle ? BrainState.Idle : BrainState.Waiting,
                 Rest = 0.8f + random.NextSingle() * 1.5f,
                 Random = random,
-            },
-            new Visual { Data = visuals.Take(definition) });
+            });
         store.AddCue(new Cue { Kind = CueKind.Spawn, Subject = entity, Position = position });
         return entity;
     }
@@ -68,11 +65,7 @@ public sealed class FighterFactory(CombatStore store, VisualPool visuals)
         ResetSeeds();
     }
 
-    public void Remove(Entity entity)
-    {
-        visuals.Return(store.World.Get<Visual>(entity).Data);
-        store.World.Destroy(entity);
-    }
+    public void Remove(Entity entity) => store.World.Destroy(entity);
 
     /// <summary>Starts the brains' random sequences over, so a restarted fight plays out the same from the same input.</summary>
     public void ResetSeeds() => _seed = 0;
