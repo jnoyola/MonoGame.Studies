@@ -84,10 +84,8 @@ public sealed class Encounter
         new("skull-crossed-bones", 12f, true) { Remaining = 7f },
     ];
 
-    private static readonly (string Icon, string Name)[] Loot =
-    [
-        ("gems", "Cinder Opal"), ("coins", "340 gold"), ("scroll-unfurled", "Torn Edict"), ("potion-ball", "Cloudy Tonic"), ("key", "Barrow Key"),
-    ];
+    private static readonly Item[] Loot =
+        [new(ItemLibrary.CinderOpal), new(ItemLibrary.Gold, 340), new(ItemLibrary.TornEdict), new(ItemLibrary.CloudyTonic), new(ItemLibrary.BarrowKey)];
 
     /// <summary>Which opponents are up, a bit for each.</summary>
     public int Standing
@@ -198,8 +196,8 @@ public sealed class Encounter
         enemy.Respawn = 2.5f;
         Defeated = Defeated % DefeatGoal + 1;
         Gold += 340;
-        var (icon, name) = Loot[_nextLoot++ % Loot.Length];
-        OnLoot?.Invoke(icon, name);
+        var loot = Loot[_nextLoot++ % Loot.Length];
+        OnLoot?.Invoke(loot.Icon, loot.Title);
     }
 
     public void NextTarget()

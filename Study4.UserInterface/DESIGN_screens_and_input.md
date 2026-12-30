@@ -66,6 +66,10 @@ Where our implementation differs from the standard one, the entry says so.
 - **What:** A thing is dragged by mouse, or chosen and then put down with the same button that picked it up.
   Both end in one call. A mouse click only selects: the details then hold still while the pointer crosses
   other places to reach the buttons. Put on more of the same, a stack merges.
+- **The same:** Two things are the same if their definitions have the same ID, whatever they are called. The
+  definition (`ItemLibrary`) holds what never changes; an `Item` holds only its definition and how many.
+  Precedent: Lyra's
+  [item definitions and instances](https://dev.epicgames.com/documentation/en-us/unreal-engine/lyra-inventory-and-equipment-in-unreal-engine).
 - **Splitting:** Goes the same way: drag from the Split button, or press it, and put the part somewhere. Only
   then does a dialog ask how many, so it can show both stacks as they would be. Over something else the part
   stays in hand; Back puts it down.
