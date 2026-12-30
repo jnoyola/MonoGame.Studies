@@ -10,6 +10,10 @@ Everything that touches the ground: walking, swimming, stones, blasts and a scul
 
 **One world of sources.** The collision world asks its sources (the ground, then trees and rocks) for the few triangles near each query, where Study 3's holds a fixed list. Its queries are the same, so the character controller and camera work on either.
 
+**Trees and rocks are solid wherever something asks,** like the ground, however far away the camera is and while a new style is loading. Drawing and collision both read one placement (`PlantCells`).
+- Where a cell is already planted, collision reads it. Elsewhere `PlantCollider` plants only the 32 m block it needs, on the spot, and keeps the last 256. The rules give the same plants either way. A block takes a fraction of a millisecond, where a whole cell takes several.
+- Precedent: in Unity, trees collide through the [Terrain Collider](https://docs.unity.com/en-us/engine/current/manual/physics-section/physics-overview/collision-section/collider-shapes/terrain-colliders/class-terrain-collider), which is built from the terrain's data and not from what is drawn.
+
 **A floor under the floor.** Something that falls through a hole and far below the ground is put back on the nearest solid ground, or removed if it is a stone.
 
 ## Underfoot

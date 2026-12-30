@@ -16,6 +16,8 @@ namespace Study6.Game;
 /// </summary>
 public sealed class TerrainScene : IDisposable
 {
+    private const float PlantCellSize = 128f;
+
     private readonly GraphicsDevice _device;
     private readonly JobQueue _jobs = new();
     private readonly Effect _mapWrite;
@@ -42,6 +44,9 @@ public sealed class TerrainScene : IDisposable
     public TerrainWorld World { get; private set; } = null!;
     public VisualStyle Style { get; private set; } = VisualStyle.Natural;
     public Landscape Landscape { get; private set; } = null!;
+    /// <summary>What grows where: drawn by <see cref="Foliage"/>, solid through <see cref="Trunks"/>.</summary>
+    public PlantCells Plants { get; private set; } = null!;
+    public PlantCollider Trunks { get; private set; } = null!;
     public FoliageField Foliage { get; private set; } = null!;
     public PlantMeshes Meshes { get; private set; } = null!;
     public TerrainCollider Ground { get; private set; } = null!;
@@ -104,26 +109,33 @@ public sealed class TerrainScene : IDisposable
         {
             _layers = _nextLayers;
             var edits = changed ? null : World!.Edits;
+            Foliage?.Dispose();
             Landscape?.Dispose();
             World = new TerrainWorld(recipe, result, Style.MeshSpacing, edits, _layers);
             Landscape = new Landscape(_device, World, _jobs, _mapWrite);
             Ground = new TerrainCollider(World);
+            Plants = new PlantCells(World, Style, _jobs, PlantCellSize, grass: false);
+            Trunks = new PlantCollider(Plants);
+            Collision = new CollisionWorld(Ground, Trunks);
             Landscape.Hurry = IsLoading = true;
+        }
+        else
+        {
+            Foliage.Dispose();
+            Plants.Restyle(Style);
         }
         if (changed)
         {
             Hour = recipe.Hour;
             Tracks.Clear();
         }
-        Foliage?.Dispose();
         if (_plantForm != Style.Plants)
         {
             Meshes?.Dispose();
             Meshes = new PlantMeshes(_device, Style.Plants);
             _plantForm = Style.Plants;
         }
-        Foliage = new FoliageField(_device, World, Style, _jobs, Meshes, _foliageEffect);
-        Collision = new CollisionWorld(Ground, Foliage);
+        Foliage = new FoliageField(_device, World, Plants, Style, _jobs, Meshes, _foliageEffect);
         SetSea(changed ? recipe.Sea : Sea.State, now: true);
         Renderer.Dress(recipe, Style);
         Renderer.DressWater(_lens.Effect, recipe, Style);
@@ -151,6 +163,8 @@ public sealed class TerrainScene : IDisposable
     {
         Landscape.Invalidate(area);
         Ground.Invalidate(area);
+        Plants.Invalidate(area);
+        Trunks.Invalidate(area);
         Foliage.Invalidate(area);
         Shadows.Refresh = true;
     }
