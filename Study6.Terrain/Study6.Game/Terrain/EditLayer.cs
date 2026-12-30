@@ -214,10 +214,25 @@ public sealed class EditLayer : ITerrainLayer
         return [.. _tiles.Keys.Select(key => new Rectangle(key.X * size, key.Z * size, size, size))];
     }
 
+    /// <summary>
+    /// Written beside the old save, which it replaces only once it is whole and on the disk: whatever interrupts
+    /// it, one of the two is left to load.
+    /// </summary>
     public void Save(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using var writer = new BinaryWriter(new DeflateStream(File.Create(path), CompressionLevel.Fastest));
+        var unfinished = path + ".tmp";
+        using (var file = File.Create(unfinished))
+        {
+            using (var writer = new BinaryWriter(new DeflateStream(file, CompressionLevel.Fastest, leaveOpen: true)))
+                Write(writer);
+            file.Flush(flushToDisk: true);
+        }
+        File.Move(unfinished, path, overwrite: true);
+    }
+
+    private void Write(BinaryWriter writer)
+    {
         writer.Write(FormatVersion);
         writer.Write(Spacing);
         writer.Write(_tiles.Count);
