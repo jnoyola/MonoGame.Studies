@@ -2,6 +2,17 @@
 
 A series of studies in MonoGame. Building up game techniques and tools one step at a time.
 
+## How to use these studies
+
+Each study builds one believable version of a feature, to production standards.
+
+- **Follow the engineering.** How systems are structured, how data flows, how simulation stays separate from rendering, and how performance is handled are good defaults for most games. Depart from them when your game gives you a reason to.
+- **Choose your own design.** The genre, look, controls, and rules are examples. Combat here is auto-targeting action combat, but yours might be turn-based or manually aimed. The UI is one style and layout among many.
+
+When borrowing from a study, start with what your game needs, then take the parts that fit.
+
+## The studies
+
 <table>
   <tr>
     <td align="center" valign="top" width="33%">
