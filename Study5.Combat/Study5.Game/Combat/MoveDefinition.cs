@@ -24,6 +24,8 @@ public sealed record HitProfile
     public bool Ranged;
     /// <summary>Energy a fighter who has any gains for landing it.</summary>
     public float EnergyGain;
+    /// <summary>A finisher's last blow: the only one that lands on someone held, and it slows time.</summary>
+    public bool Finishing;
 }
 
 /// <summary>How a cast spell flies; what it does on landing is its move's <see cref="MoveDefinition.Hit"/>.</summary>

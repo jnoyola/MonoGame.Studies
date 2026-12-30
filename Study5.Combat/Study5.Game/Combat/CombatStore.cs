@@ -151,6 +151,9 @@ public sealed class CombatStore : IDisposable
 
     public bool IsAlive(Entity entity) => World.IsAlive(entity) && !World.Has<Dead>(entity);
 
+    /// <summary>Whether this is the fighter the player plays, dead or alive.</summary>
+    public bool IsPlayer(Entity entity) => World.IsAlive(entity) && World.Has<PlayerControlled>(entity);
+
     /// <summary>Whether a fighter could be finished now.</summary>
     public bool IsOpen(Entity entity) => IsAlive(entity) && World.Get<ActionState>(entity).Kind == ActionKind.Stagger && World.Get<Vitals>(entity).Open > 0f;
 

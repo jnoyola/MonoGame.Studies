@@ -26,8 +26,14 @@ public struct Fighter
 {
     public FighterDefinition Definition;
     /// <summary>Fighters only hit those of another side.</summary>
-    public byte Side;
+    public Side Side;
 }
+
+/// <summary>Whom a fighter fights for. Not who plays it: that is <see cref="PlayerControlled"/>.</summary>
+public enum Side : byte { Hero, Enemy }
+
+/// <summary>Marks the fighter the player plays: whose hits build the combo, and whose hurt is the player's.</summary>
+public struct PlayerControlled;
 
 /// <summary>What a fighter wants to do this step. Presses are true for one step; the action system buffers them.</summary>
 public struct FighterIntent
@@ -157,8 +163,10 @@ public struct Projectile
     public Vector3 Position, PreviousPosition, Velocity;
     public Entity Owner, Target;
     public bool HasTarget;
-    public byte Side;
-    public HitProfile Hit;
-    public ShotDefinition Shot;
+    public Side Side;
+    /// <summary>The move that cast it: how it flies, and what it does on landing.</summary>
+    public MoveDefinition Move;
     public float Age;
+
+    public readonly ShotDefinition Shot => Move.Shot!;
 }

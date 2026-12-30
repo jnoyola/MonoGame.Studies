@@ -41,7 +41,7 @@ public sealed class ProjectileSystem(CombatStore store, CollisionWorld collision
             for (int i = 0; i < chunk.Count; ++i)
             {
                 ref var p = ref projectiles[i];
-                var step = p.Side != 0 && store.WitchTime > 0f ? dt * CombatStore.WitchRate : dt;
+                var step = p.Side != Side.Hero && store.WitchTime > 0f ? dt * CombatStore.WitchRate : dt;
                 if (!Fly(ref p, step) && spent < _spent.Length)
                     _spent[spent++] = chunk.Entity(i);
             }
@@ -75,7 +75,7 @@ public sealed class ProjectileSystem(CombatStore store, CollisionWorld collision
         var length = move.Length();
         if (length > 1e-5f && collision.Raycast(p.Position, move / length, length + p.Shot.Radius, out var wall))
         {
-            store.AddCue(new Cue { Kind = CueKind.BoltHit, Position = wall.Point + wall.Normal * 0.05f, Direction = wall.Normal, ByPlayer = p.Side == 0, Trauma = 0.1f });
+            store.AddCue(new Cue { Kind = CueKind.BoltHit, Position = wall.Point + wall.Normal * 0.05f, Direction = wall.Normal, ByPlayer = store.IsPlayer(p.Owner), Trauma = 0.1f });
             return false;
         }
         p.Position += move;
@@ -98,13 +98,13 @@ public sealed class ProjectileSystem(CombatStore store, CollisionWorld collision
             {
                 Attacker = p.Owner,
                 Victim = victim,
-                Profile = p.Hit,
+                Profile = p.Move.Hit,
                 Point = onPath,
                 Direction = new Vector3(push.X, 0f, push.Y),
                 Swing = Vector3.Normalize(p.Velocity),
                 DamageScale = 1f,
             });
-            store.AddCue(new Cue { Kind = CueKind.BoltHit, Position = onPath, Direction = -Vector3.Normalize(p.Velocity), ByPlayer = p.Side == 0 });
+            store.AddCue(new Cue { Kind = CueKind.BoltHit, Position = onPath, Direction = -Vector3.Normalize(p.Velocity), ByPlayer = store.IsPlayer(p.Owner) });
             return false;
         }
         return true;

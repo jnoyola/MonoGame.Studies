@@ -16,11 +16,11 @@ public sealed class FighterFactory(CombatStore store, VisualPool visuals)
         var definition = Roster.Hero;
         var body = CharacterBody.At(position, yaw);
         store.Player = store.World.Create(
-            new Fighter { Definition = definition, Side = 0 },
+            new Fighter { Definition = definition, Side = Side.Hero },
             new ActionState { Pose = definition.Guard, PreviousPose = definition.Guard, From = definition.Guard },
             new FighterIntent(), body, new PreviousBody { Value = body }, new CharacterCommand(), new LocalClock(),
             new Vitals { Health = definition.Health, MaxHealth = definition.Health, Poise = definition.Poise, MaxPoise = definition.Poise },
-            new Knockback(), new Energy { Value = 1f, Max = 3f }, new LockOn(),
+            new Knockback(), new Energy { Value = 1f, Max = 3f }, new LockOn(), new PlayerControlled(),
             new Visual { Data = visuals.Take(definition) });
         return store.Player;
     }
@@ -30,7 +30,7 @@ public sealed class FighterFactory(CombatStore store, VisualPool visuals)
         var random = new XorShiftRandom(++_seed);
         var body = CharacterBody.At(position, yaw);
         var entity = store.World.Create(
-            new Fighter { Definition = definition, Side = 1 },
+            new Fighter { Definition = definition, Side = Side.Enemy },
             new ActionState { Pose = definition.Guard, PreviousPose = definition.Guard, From = definition.Guard },
             new FighterIntent(), body, new PreviousBody { Value = body }, new CharacterCommand(), new LocalClock(),
             new Vitals { Health = definition.Health, MaxHealth = definition.Health, Poise = definition.Poise, MaxPoise = definition.Poise, Mercy = 0.5f },

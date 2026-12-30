@@ -12,7 +12,7 @@ public static class Targeting
     /// facing. Angle weighs most, as pushing toward someone is how a player says who they mean (Batman:
     /// Arkham's freeflow, God of War's soft lock).
     /// </summary>
-    public static bool Pick(CombatStore store, Vector3 position, byte side, Vector2 direction, float reach, float coneDegrees, out Entity best)
+    public static bool Pick(CombatStore store, Vector3 position, Side side, Vector2 direction, float reach, float coneDegrees, out Entity best)
     {
         best = default;
         var bestScore = float.MaxValue;
@@ -41,7 +41,7 @@ public static class Targeting
     }
 
     /// <summary>The nearest enemy open to a finisher, those the player faces or pushes toward first.</summary>
-    public static bool PickOpen(CombatStore store, Vector3 position, byte side, Vector2 direction, float reach, out Entity best)
+    public static bool PickOpen(CombatStore store, Vector3 position, Side side, Vector2 direction, float reach, out Entity best)
     {
         best = default;
         var bestScore = float.MaxValue;

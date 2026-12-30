@@ -30,7 +30,7 @@ public sealed class DemoPlayer(CombatStore store)
         _guard -= dt;
 
         if (_press <= 0f && action.Kind is not (ActionKind.Stagger or ActionKind.Dodge)
-            && Targeting.PickOpen(store, body.Position, 0, CombatStore.Heading(body.Yaw), store.Settings.FinisherReach - 0.2f, out var open))
+            && Targeting.PickOpen(store, body.Position, Side.Hero, CombatStore.Heading(body.Yaw), store.Settings.FinisherReach - 0.2f, out var open))
         {
             var there = CombatStore.Flat(world.Get<CharacterBody>(open).Position - body.Position);
             intent.Direction = there.LengthSquared() > 1e-4f ? Vector2.Normalize(there) : Vector2.UnitY;

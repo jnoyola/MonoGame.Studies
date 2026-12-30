@@ -173,7 +173,7 @@ public static class MoveLibrary
     {
         Name = "Finisher",
         Duration = 1.3f,
-        Hit = new() { Damage = 150f, PoiseDamage = 0f, HitStop = 0.13f, Knockback = 10f, Stagger = 1.4f, Trauma = 0.8f, Lift = 5f, EnergyGain = 1f, Unblockable = true },
+        Hit = new() { Damage = 150f, PoiseDamage = 0f, HitStop = 0.13f, Knockback = 10f, Stagger = 1.4f, Trauma = 0.8f, Lift = 5f, EnergyGain = 1f, Unblockable = true, Finishing = true },
         LungeStart = 0.06f, LungeEnd = 0.2f, Lunge = 0f, LungeMax = 3f, StandOff = 1.05f,
         TurnUntil = 0.06f, TurnRateDegrees = 2400f,
         StabAt = 0.19f, BlowAt = 0.83f,

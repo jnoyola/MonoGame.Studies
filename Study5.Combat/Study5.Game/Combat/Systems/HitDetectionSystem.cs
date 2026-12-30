@@ -117,11 +117,12 @@ public sealed class HitDetectionSystem(CombatStore store)
         var centre = body.Position + new Vector3(ahead.X, 0f, ahead.Y);
         // A charged blow shakes a wider circle.
         var radius = move.ShockRadius * (1f + 0.35f * MathF.Min(action.Charge, 1f));
+        var byPlayer = store.IsPlayer(attacker);
         store.AddCue(new Cue
         {
             Kind = move.ShockAhead > 0f ? CueKind.Shock : CueKind.Nova,
-            Position = centre, Amount = radius, Subject = attacker, ByPlayer = fighter.Side == 0,
-            Trauma = fighter.Side == 0 ? 0.35f : 0.3f,
+            Position = centre, Amount = radius, Subject = attacker, ByPlayer = byPlayer,
+            Trauma = byPlayer ? 0.35f : 0.3f,
         });
         for (int v = 0; v < store.FighterCount; ++v)
         {

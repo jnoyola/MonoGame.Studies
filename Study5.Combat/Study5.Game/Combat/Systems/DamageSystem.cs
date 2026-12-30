@@ -40,13 +40,13 @@ public sealed class DamageSystem(CombatStore store)
         ref var clock = ref world.Get<LocalClock>(hit.Victim);
         ref var body = ref world.Get<CharacterBody>(hit.Victim);
         var fighter = world.Get<Fighter>(hit.Victim);
-        var onPlayer = fighter.Side == 0;
+        var onPlayer = store.IsPlayer(hit.Victim);
         var profile = hit.Profile;
         var attackerAlive = store.IsAlive(hit.Attacker);
 
         // A finisher is between its two fighters: nothing touches the one striking, and only its own last
         // blow the one held.
-        if (CombatStore.IsFinishing(in action) || (action.Kind == ActionKind.Held && profile != MoveLibrary.Finisher.Hit))
+        if (CombatStore.IsFinishing(in action) || (action.Kind == ActionKind.Held && !profile.Finishing))
             return;
 
         // Dodged. An attack slipped at the last moment slows the enemies: the reward for waiting.
@@ -99,7 +99,7 @@ public sealed class DamageSystem(CombatStore store)
         var push = CombatStore.Flat(hit.Direction) * (profile.Knockback * (staggers ? 1f : 0.25f) / MathF.Sqrt(MathF.Max(fighter.Definition.Mass, 1f)));
         world.Get<Knockback>(hit.Victim).Velocity = onPlayer ? push * 1.4f : push;
 
-        var byPlayer = attackerAlive && world.Get<Fighter>(hit.Attacker).Side == 0;
+        var byPlayer = attackerAlive && store.IsPlayer(hit.Attacker);
         if (byPlayer)
         {
             Gain(hit.Attacker, profile.EnergyGain);
@@ -140,7 +140,7 @@ public sealed class DamageSystem(CombatStore store)
             Subject = hit.Victim, Position = hit.Point, Direction = hit.Direction, Swing = hit.Swing,
             Amount = damage, Trauma = profile.Trauma * (killed ? 1.3f : 1f), ByPlayer = byPlayer, OnPlayer = onPlayer,
         });
-        if (profile == MoveLibrary.Finisher.Hit)
+        if (profile.Finishing)
             store.SlowDown(0.5f, 0.25f);
         if (killed && onPlayer)
         {
@@ -189,7 +189,7 @@ public sealed class DamageSystem(CombatStore store)
         store.AddCue(new Cue
         {
             Kind = kind, Subject = hit.Victim, Position = hit.Point, Direction = hit.Direction, Swing = hit.Swing,
-            Trauma = parried ? 0.35f : 0.22f, OnPlayer = world.Get<Fighter>(hit.Victim).Side == 0,
+            Trauma = parried ? 0.35f : 0.22f, OnPlayer = store.IsPlayer(hit.Victim),
         });
     }
 

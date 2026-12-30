@@ -31,7 +31,7 @@ public sealed class ClockSystem(CombatStore store)
                     clock.Dt = 0f;
                 }
                 else
-                    clock.Dt = store.WitchTime > 0f && fighters[i].Side != 0 ? dt * CombatStore.WitchRate : dt;
+                    clock.Dt = store.WitchTime > 0f && fighters[i].Side != Side.Hero ? dt * CombatStore.WitchRate : dt;
 
                 ref var v = ref vitals[i];
                 v.SinceHit += clock.Dt;

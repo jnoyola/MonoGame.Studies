@@ -4,7 +4,7 @@ Each decision below says what was chosen, why, and where the precedent comes fro
 
 ## The fight as data
 
-**One kind of fighter.** The player and every enemy are entities with the same components, moved by the same systems. Only who fills in `FighterIntent` differs: the buttons, a brain, or the demo player. An enemy can do nothing the player's systems don't already handle, and a new enemy is a `FighterDefinition` and some moves.
+**One kind of fighter.** The player and every enemy are entities with the same components, moved by the same systems. Only who fills in `FighterIntent` differs: the buttons, a brain, or the demo player. A tag, `PlayerControlled`, says whom the player controls. `Side` says only who fights whom, so an ally could stand on the player's side without being mistaken for them. An enemy can do nothing the player's systems don't already handle, and a new enemy is a `FighterDefinition` and some moves.
 
 **The order of a step.** Clocks, intents, actions, movement, hits, projectiles, damage, then what follows a death. The simulation runs at 120 Hz (Study 3) and is drawn between steps. Systems hand each other work through fixed buffers in `CombatStore`. Entities change archetype (dying, spawning) only after the queries over them have finished.
 
