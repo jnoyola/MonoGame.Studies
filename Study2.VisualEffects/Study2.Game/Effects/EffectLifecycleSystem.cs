@@ -11,7 +11,8 @@ namespace Study2.Game.Effects;
 /// the entity is destroyed and the instance goes back to its pool. Cf. Niagara's component pool
 /// (UNiagaraComponentPool: components prepared once, reset and reused, released automatically when the
 /// system completes) and Deactivate (spawning stops, live particles finish); Unity's ObjectPool and
-/// ParticleSystem.Stop(StopEmitting). Callers hold an
+/// ParticleSystem.Stop(StopEmitting). An effect that plays to its end stops by itself
+/// (<see cref="StopFinished"/>), so a one-shot can be spawned and forgotten. Callers hold an
 /// <see cref="EffectHandle"/>, which stops referring to anything once its effect is over. A pool that runs dry takes back a stopping instance of its kind
 /// early, cutting its particles short (cf. Niagara effect types' instance limits, which cull the oldest
 /// instances). No allocation per frame; spawning, stopping and releasing allocate nothing.
@@ -51,7 +52,7 @@ public sealed class EffectLifecycleSystem(EffectStore effects, ParticleStore par
         return new EffectHandle(slot, effects.SlotGeneration[slot]);
     }
 
-    /// <summary>Whether the effect is still playing: not stopped, and its instance not reused since.</summary>
+    /// <summary>Whether the effect is still playing: not stopped, not finished, and its instance not reused since.</summary>
     public bool IsPlaying(EffectHandle effect) =>
         (uint)effect.Slot < (uint)effects.SlotCount
         && effects.SlotGeneration[effect.Slot] == effect.Generation
@@ -59,12 +60,28 @@ public sealed class EffectLifecycleSystem(EffectStore effects, ParticleStore par
 
     /// <summary>
     /// Stops an effect: it emits nothing more, and its instance is released once its particles have died.
-    /// Does nothing if it is no longer playing, so stopping twice, or late, is harmless.
+    /// Does nothing if it is no longer playing, so stopping twice, or after it finished, is harmless.
     /// </summary>
     public void Stop(EffectHandle effect)
     {
         if (IsPlaying(effect))
             StopSlot(effect.Slot);
+    }
+
+    /// <summary>
+    /// Stops the playing effects that have played to their end, so they are released as any stopped effect
+    /// is. <paramref name="instances"/>: each pooled instance's behaviour, by its index in the pools. Run
+    /// after the effects' updates.
+    /// </summary>
+    public void StopFinished<T>(T[] instances) where T : IPooledEffect
+    {
+        // From the end: stopping one moves the last playing effect, already looked at, into its place.
+        for (int i = effects.PlayingSlotCount - 1; i >= 0; --i)
+        {
+            var slot = effects.LiveSlots[i];
+            if (instances[slot].HasFinished)
+                StopSlot(slot);
+        }
     }
 
     private void StopSlot(int slot)

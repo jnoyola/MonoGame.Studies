@@ -217,6 +217,21 @@ public sealed class BurstEffect
         Array.Clear(_cyclesFired);
     }
 
+    /// <summary>Whether it has nothing more to fire and no decals left (its particles may still be alive).</summary>
+    public bool HasPlayedOut
+    {
+        get
+        {
+            if (_pending > 0)
+                return false;
+            for (int p = 0; p < _decalPlays; ++p)
+                foreach (var decal in _decals)
+                    if (_clock - _decalPlayStart[p] < decal.Delay + decal.Lifetime)
+                        return false;
+            return true;
+        }
+    }
+
     public void Trigger(Vector3 position, Vector3 forward, Vector3 velocity)
     {
         _position = position;

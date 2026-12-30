@@ -74,6 +74,8 @@ public sealed class ProjectileEffect
     public Vector3 Velocity { get; private set; }
     public bool InFlight { get; private set; }
     public float Elapsed { get; private set; }
+    /// <summary>Whether it has landed (or never flew) and its lights, impact bursts and decals are over (particles may still be alive).</summary>
+    public bool HasPlayedOut => !InFlight && !_flightLight.IsLit && !_impactLight.IsLit && _impact.HasPlayedOut;
     /// <summary>The direction the head arrives from (along the line for a straight flight).</summary>
     public Vector3 Direction { get; private set; }
 

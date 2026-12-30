@@ -154,6 +154,20 @@ public sealed class VolleyEffect
         }
     }
 
+    /// <summary>Whether every bolt has been launched and has played out.</summary>
+    public bool HasPlayedOut
+    {
+        get
+        {
+            if (_launched < _bolts.Length || _trailsHeld)
+                return false;
+            foreach (var bolt in _bolts)
+                if (!bolt.HasPlayedOut)
+                    return false;
+            return true;
+        }
+    }
+
     private bool AnyInFlight()
     {
         foreach (var bolt in _bolts)
