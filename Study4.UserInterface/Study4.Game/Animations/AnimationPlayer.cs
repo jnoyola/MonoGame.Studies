@@ -499,7 +499,6 @@ public class AnimationPlayer
                     ref prevTranslationIndex,
                     prevBoneIndex,
                     layerState.TransitionTime,
-                    layerState.TransitionPlaybackSpeed,
                     ref prevTransform.Translation
                 );
                 SampleBoneRotation(
@@ -507,7 +506,6 @@ public class AnimationPlayer
                     ref prevRotationIndex,
                     prevBoneIndex,
                     layerState.TransitionTime,
-                    layerState.TransitionPlaybackSpeed,
                     ref prevTransform.Rotation
                 );
                 SampleBoneScale(
@@ -515,7 +513,6 @@ public class AnimationPlayer
                     ref prevScaleIndex,
                     prevBoneIndex,
                     layerState.TransitionTime,
-                    layerState.TransitionPlaybackSpeed,
                     ref prevTransform.Scale
                 );
             }
@@ -530,7 +527,6 @@ public class AnimationPlayer
                     ref currTranslationIndex,
                     currBoneIndex,
                     layerState.Time,
-                    layerState.PlaybackSpeed,
                     ref currTransform.Translation
                 );
                 SampleBoneRotation(
@@ -538,7 +534,6 @@ public class AnimationPlayer
                     ref currRotationIndex,
                     currBoneIndex,
                     layerState.Time,
-                    layerState.PlaybackSpeed,
                     ref currTransform.Rotation
                 );
                 SampleBoneScale(
@@ -546,7 +541,6 @@ public class AnimationPlayer
                     ref currScaleIndex,
                     currBoneIndex,
                     layerState.Time,
-                    layerState.PlaybackSpeed,
                     ref currTransform.Scale
                 );
             }
@@ -614,7 +608,6 @@ public class AnimationPlayer
                     ref translationIndex,
                     animBoneIndex,
                     clipState.Time,
-                    clipState.PlaybackSpeed,
                     ref tempTransform.Translation))
                 {
                     ComputeAdditiveTranslationDelta(ref tempTransform.Translation, ref boneLocalTransform.Translation, clipState.Weight, out var delta);
@@ -633,7 +626,6 @@ public class AnimationPlayer
                     ref rotationIndex,
                     animBoneIndex,
                     clipState.Time,
-                    clipState.PlaybackSpeed,
                     ref tempTransform.Rotation))
                 {
                     ComputeAdditiveRotationDelta(ref tempTransform.Rotation, ref boneLocalTransform.Rotation, clipState.Weight, out var delta);
@@ -652,7 +644,6 @@ public class AnimationPlayer
                     ref scaleIndex,
                     animBoneIndex,
                     clipState.Time,
-                    clipState.PlaybackSpeed,
                     ref tempTransform.Scale))
                 {
                     ComputeAdditiveScaleDelta(ref tempTransform.Scale, ref boneLocalTransform.Scale, clipState.Weight, out var delta);
@@ -694,7 +685,6 @@ public class AnimationPlayer
         ref int lastChannelIndex,
         int animationBoneIndex,
         float time,
-        float playbackSpeed,
         ref Vector3 result)
     {
         while (lastChannelIndex < animation?.TranslationChannels?.Length)
@@ -708,13 +698,12 @@ public class AnimationPlayer
                 if (animation.TranslationChannels?[lastChannelIndex].BoneIndex == animationBoneIndex)
                 {
                     ref var channel = ref animation.TranslationChannels[lastChannelIndex];
-                    var frameIndex = FindFrameIndex(channel.Keyframes, time, playbackSpeed);
+                    var frameIndex = FindFrameIndex(channel.Keyframes, time);
                     SampleChannel(
                         channel.Keyframes,
                         animation.DurationInSeconds,
                         frameIndex,
                         time,
-                        playbackSpeed,
                         out result
                     );
                     return true;
@@ -730,7 +719,6 @@ public class AnimationPlayer
         ref int lastChannelIndex,
         int animationBoneIndex,
         float time,
-        float playbackSpeed,
         ref Quaternion result)
     {
         while (lastChannelIndex < animation?.RotationChannels?.Length)
@@ -744,13 +732,12 @@ public class AnimationPlayer
                 if (animation.RotationChannels?[lastChannelIndex].BoneIndex == animationBoneIndex)
                 {
                     ref var channel = ref animation.RotationChannels[lastChannelIndex];
-                    var frameIndex = FindFrameIndex(channel.Keyframes, time, playbackSpeed);
+                    var frameIndex = FindFrameIndex(channel.Keyframes, time);
                     SampleChannel(
                         channel.Keyframes,
                         animation.DurationInSeconds,
                         frameIndex,
                         time,
-                        playbackSpeed,
                         out result
                     );
                     return true;
@@ -766,7 +753,6 @@ public class AnimationPlayer
         ref int lastChannelIndex,
         int animationBoneIndex,
         float time,
-        float playbackSpeed,
         ref Vector3 result)
     {
         while (lastChannelIndex < animation?.ScaleChannels?.Length)
@@ -780,13 +766,12 @@ public class AnimationPlayer
                 if (animation.ScaleChannels?[lastChannelIndex].BoneIndex == animationBoneIndex)
                 {
                     ref var channel = ref animation.ScaleChannels[lastChannelIndex];
-                    var frameIndex = FindFrameIndex(channel.Keyframes, time, playbackSpeed);
+                    var frameIndex = FindFrameIndex(channel.Keyframes, time);
                     SampleChannel(
                         channel.Keyframes,
                         animation.DurationInSeconds,
                         frameIndex,
                         time,
-                        playbackSpeed,
                         out result
                     );
                     return true;
@@ -870,129 +855,43 @@ public class AnimationPlayer
         Vector3.Multiply(ref transform.Scale, ref delta.Scale, out transform.Scale);
     }
 
-    private static ushort FindFrameIndex<T>(
-        Keyframe<T>[] keyframes, float targetTime, float playbackSpeed
-    ) where T : struct
+    /// <summary>
+    /// The last keyframe at or before a time. The direction of playback doesn't matter: a clip's pose at a time
+    /// is the same forward and backward.
+    /// </summary>
+    private static ushort FindFrameIndex<T>(Keyframe<T>[] keyframes, float targetTime) where T : struct
     {
         int left = 0;
         int right = keyframes.Length - 1;
-
-        if (playbackSpeed >= 0)
+        while (left < right)
         {
-            while (left <= right)
-            {
-                int mid = left + (right - left) / 2;
-                int next = mid + 1;
-                float midTime = keyframes[mid].Time;
-
-                if (
-                    midTime <= targetTime
-                    && (next >= keyframes.Length || keyframes[next].Time > targetTime)
-                )
-                {
-                    return (ushort)mid;
-                }
-                else if (midTime < targetTime)
-                {
-                    left = mid + 1;
-                }
-                else
-                {
-                    right = mid - 1;
-                }
-            }
-
-            return (ushort)(right >= 0 ? right : 0);
+            int mid = left + (right - left + 1) / 2;
+            if (keyframes[mid].Time <= targetTime)
+                left = mid;
+            else
+                right = mid - 1;
         }
-        else
-        {
-            while (left <= right)
-            {
-                int mid = left + (right - left) / 2;
-                int prev = mid - 1;
-                float midTime = keyframes[mid].Time;
-
-                if (
-                    midTime >= targetTime
-                    && (prev < 0 || keyframes[prev].Time < targetTime)
-                )
-                {
-                    return (ushort)mid;
-                }
-                else if (midTime > targetTime)
-                {
-                    left = mid + 1;
-                }
-                else
-                {
-                    right = mid - 1;
-                }
-            }
-
-            return (ushort)(right >= 0 ? right : 0);
-        }
+        return (ushort)left;
     }
 
-    private static void SampleChannel(Keyframe<Vector3>[] keyframes, float totalDuration, ushort frameIndex, float currentTime, float playbackSpeed, out Vector3 result)
+    private static void SampleChannel(Keyframe<Vector3>[] keyframes, float totalDuration, ushort frameIndex, float currentTime, out Vector3 result)
     {
-        ref readonly var currKeyframe = ref keyframes[frameIndex];
-
-        if (totalDuration > 0)
-        {
-            if (playbackSpeed > 0)
-            {
-                var nextFrameIndex = (ushort)(frameIndex + 1 < keyframes.Length ? frameIndex + 1 : 0);
-                ref readonly var nextKeyframe = ref keyframes[nextFrameIndex];
-                var progress =
-                    MeasureTimeDistance(totalDuration, currKeyframe.Time, currentTime)
-                    / MeasureTimeDistance(totalDuration, currKeyframe.Time, nextKeyframe.Time);
-                Interpolate(in currKeyframe.Value, in nextKeyframe.Value, progress, out result);
-                return;
-            }
-            else if (playbackSpeed < 0)
-            {
-                var nextFrameIndex = (ushort)(frameIndex - 1 >= 0 ? frameIndex - 1 : keyframes.Length - 1);
-                ref readonly var nextKeyframe = ref keyframes[nextFrameIndex];
-                var progress =
-                    MeasureTimeDistance(totalDuration, currentTime, currKeyframe.Time)
-                    / MeasureTimeDistance(totalDuration, nextKeyframe.Time, currKeyframe.Time);
-                Interpolate(in currKeyframe.Value, in nextKeyframe.Value, progress, out result);
-                return;
-            }
-        }
-
-        result = currKeyframe.Value;
+        ref readonly var curr = ref keyframes[frameIndex];
+        ref readonly var next = ref keyframes[frameIndex + 1 < keyframes.Length ? frameIndex + 1 : 0];
+        Interpolate(in curr.Value, in next.Value, Progress(totalDuration, curr.Time, next.Time, currentTime), out result);
     }
 
-    private static void SampleChannel(Keyframe<Quaternion>[] keyframes, float totalDuration, ushort frameIndex, float currentTime, float playbackSpeed, out Quaternion result)
+    private static void SampleChannel(Keyframe<Quaternion>[] keyframes, float totalDuration, ushort frameIndex, float currentTime, out Quaternion result)
     {
-        ref readonly var currKeyframe = ref keyframes[frameIndex];
+        ref readonly var curr = ref keyframes[frameIndex];
+        ref readonly var next = ref keyframes[frameIndex + 1 < keyframes.Length ? frameIndex + 1 : 0];
+        Interpolate(in curr.Value, in next.Value, Progress(totalDuration, curr.Time, next.Time, currentTime), out result);
+    }
 
-        if (totalDuration > 0)
-        {
-            if (playbackSpeed > 0)
-            {
-                var nextFrameIndex = (ushort)(frameIndex + 1 < keyframes.Length ? frameIndex + 1 : 0);
-                ref readonly var nextKeyframe = ref keyframes[nextFrameIndex];
-                var progress =
-                    MeasureTimeDistance(totalDuration, currKeyframe.Time, currentTime)
-                    / MeasureTimeDistance(totalDuration, currKeyframe.Time, nextKeyframe.Time);
-                Interpolate(in currKeyframe.Value, in nextKeyframe.Value, progress, out result);
-                return;
-            }
-            else if (playbackSpeed < 0)
-            {
-                var nextFrameIndex = (ushort)(frameIndex - 1 >= 0 ? frameIndex - 1 : keyframes.Length - 1);
-                ref readonly var nextKeyframe = ref keyframes[nextFrameIndex];
-                var progress =
-                    MeasureTimeDistance(totalDuration, currentTime, currKeyframe.Time)
-                    / MeasureTimeDistance(totalDuration, nextKeyframe.Time, currKeyframe.Time);
-                Interpolate(in currKeyframe.Value, in nextKeyframe.Value, progress, out result);
-                return;
-            }
-        }
-
-        result = currKeyframe.Value;
+    private static float Progress(float totalDuration, float from, float to, float time)
+    {
+        var span = MeasureTimeDistance(totalDuration, from, to);
+        return span > 1e-6f ? Math.Clamp(MeasureTimeDistance(totalDuration, from, time) / span, 0f, 1f) : 0f;
     }
 
     private static void Interpolate(in Transform curr, in Transform next, float progress, out Transform result)
