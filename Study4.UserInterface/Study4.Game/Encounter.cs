@@ -13,11 +13,20 @@ public sealed class Unit(string name, int level, int maxHealth)
     public float HealthPart => Health / (float)MaxHealth;
 }
 
-/// <summary>A spell of the hero's. A negative power heals; the colours are the top and bottom of its icon.</summary>
-public sealed record Ability(string Name, string Icon, float Cooldown, int Cost, int Power, uint Top, uint Bottom)
+/// <summary>
+/// What a spell is: read-only, and named in files by its ID, which never changes. A negative power heals; the
+/// colours are the top and bottom of its icon.
+/// </summary>
+public sealed record AbilityDefinition(string Id, string Name, string Icon, float Cooldown, int Cost, int Power, uint Top, uint Bottom)
 {
     /// <summary>A third of it reaches the other opponents too.</summary>
     public bool Spreads { get; init; }
+}
+
+/// <summary>A spell the hero knows, and how it stands with it.</summary>
+public sealed class Ability(AbilityDefinition definition)
+{
+    public AbilityDefinition Definition => definition;
     /// <summary>Seconds until it can be used again.</summary>
     public float Remaining { get; set; }
     /// <summary>Counts its casts, so the UI can answer each one.</summary>
@@ -70,11 +79,11 @@ public sealed class Encounter
 
     public readonly Ability[] Abilities =
     [
-        new("Fireball", "fireball", 2.4f, 90, 840, 0xFF9A4D, 0xB8321F),
-        new("Ice Lance", "ice-spear", 5f, 140, 1120, 0x8FD8FF, 0x2E6BC4),
-        new("Storm Call", "lightning-storm", 9f, 260, 1650, 0xB49BFF, 0x5236B8) { Spreads = true },
-        new("Earthbreaker", "earth-crack", 14f, 320, 2100, 0xE0B36A, 0x7A4A20) { Spreads = true },
-        new("Mend", "healing", 11f, 220, -900, 0x9BEB9A, 0x2F8A52),
+        new(new("fireball", "Fireball", "fireball", 2.4f, 90, 840, 0xFF9A4D, 0xB8321F)),
+        new(new("ice_lance", "Ice Lance", "ice-spear", 5f, 140, 1120, 0x8FD8FF, 0x2E6BC4)),
+        new(new("storm_call", "Storm Call", "lightning-storm", 9f, 260, 1650, 0xB49BFF, 0x5236B8) { Spreads = true }),
+        new(new("earthbreaker", "Earthbreaker", "earth-crack", 14f, 320, 2100, 0xE0B36A, 0x7A4A20) { Spreads = true }),
+        new(new("mend", "Mend", "healing", 11f, 220, -900, 0x9BEB9A, 0x2F8A52)),
     ];
 
     public readonly Aura[] Auras =
@@ -162,24 +171,25 @@ public sealed class Encounter
     private bool TryCast(int index)
     {
         var ability = Abilities[index];
-        if (ability.Remaining > 0f || Mana < ability.Cost || !TargetUnit.Alive)
+        var spell = ability.Definition;
+        if (ability.Remaining > 0f || Mana < spell.Cost || !TargetUnit.Alive)
             return false;
-        ability.Remaining = ability.Cooldown;
+        ability.Remaining = spell.Cooldown;
         ++ability.Casts;
-        Mana -= ability.Cost;
-        if (ability.Power < 0)
+        Mana -= spell.Cost;
+        if (spell.Power < 0)
         {
-            var healed = Math.Min(Hero.MaxHealth - Hero.Health, -ability.Power + _random.Next(200));
+            var healed = Math.Min(Hero.MaxHealth - Hero.Health, -spell.Power + _random.Next(200));
             Hero.Health += healed;
             if (healed > 0)
                 OnHit?.Invoke(new Hit(-1, healed, HitKind.Heal));
             return true;
         }
-        Strike(Target, ability.Power);
+        Strike(Target, spell.Power);
         for (int i = 0; i < Enemies.Length; ++i)
         {
-            if (ability.Spreads && i != Target && Enemies[i].Alive)
-                Strike(i, ability.Power / 3);
+            if (spell.Spreads && i != Target && Enemies[i].Alive)
+                Strike(i, spell.Power / 3);
         }
         return true;
     }

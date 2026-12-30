@@ -15,7 +15,7 @@ public sealed class AbilitySlot : Element
     private const float UsedTime = 0.4f, RefusedTime = 0.32f;
     private static readonly Motion PressIn = new() { Duration = 0.3f, Curve = Ease.OutBack, Scale = (0.84f, 1f) };
 
-    private readonly Ability _ability;
+    private readonly AbilityDefinition _spell;
     private readonly Label _seconds;
     private AtlasGlyph _icon;
     private float _sweep;
@@ -24,7 +24,7 @@ public sealed class AbilitySlot : Element
 
     public AbilitySlot(Encounter game, Ability ability, InputStore controls, int action)
     {
-        _ability = ability;
+        _spell = ability.Definition;
         Look = t => t.Slot;
         (Width, Height) = (82f, 82f);
         _seconds = new Label("", t => t.Strong with { Size = 32f, Tabular = true, Outline = Color.Black.Alpha(0.8f), OutlineWidth = 2f })
@@ -34,13 +34,13 @@ public sealed class AbilitySlot : Element
         Children.Add(_seconds);
         Children.Add(new KeyPrompt(controls, action) { Anchor = Anchors.Bottom, Offset = new(0f, 17f) });
 
-        this.Bind(() => ability.Remaining, (_, left) => Repaint(ref _sweep, left / ability.Cooldown));
+        this.Bind(() => ability.Remaining, (_, left) => Repaint(ref _sweep, left / ability.Definition.Cooldown));
         this.Bind(() => (int)MathF.Ceiling(ability.Remaining), (_, seconds) =>
         {
             _seconds.Visible = seconds > 0;
             _seconds.Set(seconds);
         });
-        this.Bind(() => game.Mana >= ability.Cost, (_, enough) => Repaint(ref _affordable, enough));
+        this.Bind(() => game.Mana >= ability.Definition.Cost, (_, enough) => Repaint(ref _affordable, enough));
         this.Bind(() => ability.Casts, (_, casts) =>
         {
             if (casts == 0)
@@ -74,7 +74,7 @@ public sealed class AbilitySlot : Element
         return states || _used > 0f || _refused > 0f;
     }
 
-    protected override void OnAttached() => _icon = Ui!.Atlas.Icon(_ability.Icon);
+    protected override void OnAttached() => _icon = Ui!.Atlas.Icon(_spell.Icon);
 
     protected override void OnPaint(UiBatch batch, RectF rect)
     {
@@ -86,14 +86,14 @@ public sealed class AbilitySlot : Element
             var spread = Ui.ReduceMotion ? 6f : 4f + 18f * Ease.OutCubic(1f - left);
             var ring = new BoxPaint
             {
-                Radius = radius.TopLeft + spread, Border = Paint.Rgb(_ability.Top).Alpha(left), BorderWidth = 1f + 4f * left,
-                Shadow = new Shadow(Paint.Rgb(_ability.Top).Alpha(0.8f * left), 26f),
+                Radius = radius.TopLeft + spread, Border = Paint.Rgb(_spell.Top).Alpha(left), BorderWidth = 1f + 4f * left,
+                Shadow = new Shadow(Paint.Rgb(_spell.Top).Alpha(0.8f * left), 26f),
             };
             batch.Box(rect.Grow(spread), in ring);
         }
         var face = new BoxPaint
         {
-            Fill = _affordable ? new Fill(Paint.Rgb(_ability.Top), Paint.Rgb(_ability.Bottom)) : new Fill(Paint.Rgb(0x59627A), Paint.Rgb(0x2B3040)),
+            Fill = _affordable ? new Fill(Paint.Rgb(_spell.Top), Paint.Rgb(_spell.Bottom)) : new Fill(Paint.Rgb(0x59627A), Paint.Rgb(0x2B3040)),
             Radius = radius, Border = Color.White.Alpha(0.25f), BorderWidth = 1.5f,
         };
         batch.Box(rect.Grow(-3f), in face);
@@ -113,7 +113,7 @@ public sealed class AbilitySlot : Element
         var flash = MathF.Pow(_used / UsedTime, 2f);
         var no = _refused / RefusedTime;
         var harm = Ui.Theme.Harm;
-        var own = Paint.Rgb(_ability.Top);
+        var own = Paint.Rgb(_spell.Top);
         var over = _refused > 0f
             ? new BoxPaint { Fill = harm.Alpha(0.3f * no), Border = harm.Alpha(MathF.Min(1f, no * 2f)), BorderWidth = 4f, Radius = radius }
             : new BoxPaint { Fill = new Fill(Paint.Mix(own, Color.White, 0.65f).Alpha(flash), own.Alpha(flash)), Radius = radius };
