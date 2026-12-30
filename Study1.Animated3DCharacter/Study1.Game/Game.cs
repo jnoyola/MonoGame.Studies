@@ -12,17 +12,6 @@ namespace Study1.Game;
 
 public class Game : Microsoft.Xna.Framework.Game
 {
-    private record struct Position(Matrix Transform);
-    private record struct BoneTransforms(Matrix[] Matrices);
-    private record struct CharacterState(int Row, int Col, bool IsRunning, bool IsWaving, bool IsHeadDown);
-
-    /// <summary>When a character next does each action, and the random sequence those times come from.</summary>
-    private struct ActionTimer
-    {
-        public XorShiftRandom Random;
-        public float NextWaveSeconds;
-    }
-
     // Seconds between one character's waves: about 17 on average.
     private const float MinWaveInterval = 8f;
     private const float MaxWaveInterval = 25f;
