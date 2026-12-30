@@ -699,11 +699,10 @@ public class AnimationPlayer
                 if (animation.TranslationChannels?[lastChannelIndex].BoneIndex == animationBoneIndex)
                 {
                     ref var channel = ref animation.TranslationChannels[lastChannelIndex];
-                    var frameIndex = FindFrameIndex(channel.Keyframes, time);
                     SampleChannel(
                         channel.Keyframes,
                         animation.DurationInSeconds,
-                        frameIndex,
+                        animation.WrapMode == WrapMode.Loop,
                         time,
                         out result
                     );
@@ -733,11 +732,10 @@ public class AnimationPlayer
                 if (animation.RotationChannels?[lastChannelIndex].BoneIndex == animationBoneIndex)
                 {
                     ref var channel = ref animation.RotationChannels[lastChannelIndex];
-                    var frameIndex = FindFrameIndex(channel.Keyframes, time);
                     SampleChannel(
                         channel.Keyframes,
                         animation.DurationInSeconds,
-                        frameIndex,
+                        animation.WrapMode == WrapMode.Loop,
                         time,
                         out result
                     );
@@ -767,11 +765,10 @@ public class AnimationPlayer
                 if (animation.ScaleChannels?[lastChannelIndex].BoneIndex == animationBoneIndex)
                 {
                     ref var channel = ref animation.ScaleChannels[lastChannelIndex];
-                    var frameIndex = FindFrameIndex(channel.Keyframes, time);
                     SampleChannel(
                         channel.Keyframes,
                         animation.DurationInSeconds,
-                        frameIndex,
+                        animation.WrapMode == WrapMode.Loop,
                         time,
                         out result
                     );
@@ -857,8 +854,8 @@ public class AnimationPlayer
     }
 
     /// <summary>
-    /// The last keyframe at or before a time. The direction of playback doesn't matter: a clip's pose at a time
-    /// is the same forward and backward.
+    /// The last keyframe at or before a time, or the first if there is none. The direction of playback doesn't
+    /// matter: a clip's pose at a time is the same forward and backward.
     /// </summary>
     private static ushort FindFrameIndex<T>(Keyframe<T>[] keyframes, float targetTime) where T : struct
     {
@@ -875,24 +872,50 @@ public class AnimationPlayer
         return (ushort)left;
     }
 
-    private static void SampleChannel(Keyframe<Vector3>[] keyframes, float totalDuration, ushort frameIndex, float currentTime, out Vector3 result)
+    private static void SampleChannel(Keyframe<Vector3>[] keyframes, float totalDuration, bool loops, float time, out Vector3 result)
     {
-        ref readonly var curr = ref keyframes[frameIndex];
-        ref readonly var next = ref keyframes[frameIndex + 1 < keyframes.Length ? frameIndex + 1 : 0];
-        Interpolate(in curr.Value, in next.Value, Progress(totalDuration, curr.Time, next.Time, currentTime), out result);
+        var progress = FindKeyframes(keyframes, totalDuration, loops, time, out var from, out var to);
+        Interpolate(in keyframes[from].Value, in keyframes[to].Value, progress, out result);
     }
 
-    private static void SampleChannel(Keyframe<Quaternion>[] keyframes, float totalDuration, ushort frameIndex, float currentTime, out Quaternion result)
+    private static void SampleChannel(Keyframe<Quaternion>[] keyframes, float totalDuration, bool loops, float time, out Quaternion result)
     {
-        ref readonly var curr = ref keyframes[frameIndex];
-        ref readonly var next = ref keyframes[frameIndex + 1 < keyframes.Length ? frameIndex + 1 : 0];
-        Interpolate(in curr.Value, in next.Value, Progress(totalDuration, curr.Time, next.Time, currentTime), out result);
+        var progress = FindKeyframes(keyframes, totalDuration, loops, time, out var from, out var to);
+        Interpolate(in keyframes[from].Value, in keyframes[to].Value, progress, out result);
     }
 
-    private static float Progress(float totalDuration, float from, float to, float time)
+    /// <summary>
+    /// The two keyframes a time lies between, and how far it is from one to the other. A channel's keys needn't
+    /// reach the ends of its clip. Before the first and after the last, a clip that plays once holds the nearest
+    /// key, as glTF 2.0 requires of its samplers (Animations). A looping clip has no ends: both spans are one
+    /// step from the last key to the first, so its pose doesn't jump as it wraps.
+    /// </summary>
+    private static float FindKeyframes<T>(Keyframe<T>[] keyframes, float totalDuration, bool loops, float time, out int from, out int to) where T : struct
     {
-        var span = MeasureTimeDistance(totalDuration, from, to);
-        return span > 1e-6f ? Math.Clamp(MeasureTimeDistance(totalDuration, from, time) / span, 0f, 1f) : 0f;
+        var last = keyframes.Length - 1;
+        var first = keyframes[0].Time;
+        from = FindFrameIndex(keyframes, time);
+        to = from;
+        float span, elapsed;
+        if (time >= first && from < last)
+        {
+            ++to;
+            span = keyframes[to].Time - keyframes[from].Time;
+            elapsed = time - keyframes[from].Time;
+        }
+        else if (loops)
+        {
+            from = last;
+            to = 0;
+            var tail = totalDuration - keyframes[last].Time;
+            span = tail + first;
+            elapsed = time < first ? tail + time : time - keyframes[last].Time;
+        }
+        else
+        {
+            return 0f;
+        }
+        return span > 1e-6f ? Math.Clamp(elapsed / span, 0f, 1f) : 0f;
     }
 
     private static void Interpolate(in Transform curr, in Transform next, float progress, out Transform result)
@@ -931,9 +954,6 @@ public class AnimationPlayer
         result.Z *= scalar;
         result.W *= scalar;
     }
-
-    private static float MeasureTimeDistance(float totalDuration, float firstTime, float secondTime)
-        => firstTime <= secondTime ? secondTime - firstTime : totalDuration - firstTime + secondTime;
 
     private static void SnapshotTransitionState(ref AnimationState state, int layerIndex, float transitionDuration)
     {
