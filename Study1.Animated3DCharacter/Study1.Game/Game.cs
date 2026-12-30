@@ -1,21 +1,17 @@
-﻿using System.Runtime.CompilerServices;
-using Arch.Core;
+﻿using Arch.Core;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using Microsoft.Xna.Framework.Input;
 using Schedulers;
 using Study1.ContentFramework.Models;
 using Study1.ContentFramework.Readers;
+using Study1.Game.Systems;
 using Model = Study1.ContentFramework.Models.Model;
 
 namespace Study1.Game;
 
 public class Game : Microsoft.Xna.Framework.Game
 {
-    // Seconds between one character's waves: about 17 on average.
-    private const float MinWaveInterval = 8f;
-    private const float MaxWaveInterval = 25f;
-
     private const int CharacterRowCount = 25;
     private const int CharacterColCount = 40;
 
@@ -113,7 +109,7 @@ public class Game : Microsoft.Xna.Framework.Game
                 // Seeded by character, so the crowd waves the same way every run, whichever threads update it.
                 // The first wave falls anywhere in an average interval, so waves are spread out from the start.
                 var random = new XorShiftRandom(seed: rowIndex * CharacterColCount + colIndex);
-                var firstWave = random.NextSingle() * (MinWaveInterval + MaxWaveInterval) / 2;
+                var firstWave = random.NextSingle() * (StateSystem.MinWaveInterval + StateSystem.MaxWaveInterval) / 2;
                 _world.Create(
                     new Position(transform),
                     new CharacterState(rowIndex, colIndex, false, false, false),
@@ -223,142 +219,5 @@ public class Game : Microsoft.Xna.Framework.Game
             Effect = _skinnedEffect,
         };
         _world.InlineQuery<DrawSystem, Position, BoneTransforms>(in _drawQuery, ref drawSystem);
-    }
-
-    private struct StateSystem : IForEach<CharacterState, ActionTimer>
-    {
-        public required GameTime GameTime;
-        public required bool IsHeadDown;
-        
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly void Update(ref CharacterState characterState, ref ActionTimer actionTimer)
-        {
-            // Set each character's head based on the global state.
-            characterState.IsHeadDown = IsHeadDown;
-
-            // Start each character running based on position.
-            if (GameTime.TotalGameTime.TotalSeconds * 10 > characterState.Row + characterState.Col * 1.4)
-            {
-                characterState.IsRunning = true;
-            }
-
-            // Start each character waving when its timer is up, for one update, then pick its next time.
-            characterState.IsWaving = GameTime.TotalGameTime.TotalSeconds >= actionTimer.NextWaveSeconds;
-            if (characterState.IsWaving)
-            {
-                actionTimer.NextWaveSeconds += MathHelper.Lerp(MinWaveInterval, MaxWaveInterval, actionTimer.Random.NextSingle());
-            }
-        }
-    }
-
-    private struct AnimationSystem : IForEach<CharacterState, AnimationState, BoneTransforms>
-    {
-        private static int _workerCount;
-        private static AnimationPlayer[]? _animationPlayers;
-
-        [ThreadStatic]
-        private static int _workerIndex;
-
-        public required GameTime GameTime;
-        public required Model CharacterModel;
-        public required AnimationSet AnimationSet;
-
-        public static void Initialize(int maxWorkerCount)
-        {
-            _animationPlayers = new AnimationPlayer[maxWorkerCount];
-            for (int i = 0; i < _animationPlayers.Length; ++i)
-            {
-                _animationPlayers[i] = new();
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public void Update(ref CharacterState characterState, ref AnimationState animationState, ref BoneTransforms boneTransforms)
-        {
-            if (_workerIndex == 0)
-            {
-                _workerIndex = Interlocked.Increment(ref _workerCount);
-            }
-
-            var animationPlayer = _animationPlayers![_workerIndex - 1];
-
-            SelectAnimations(ref characterState, ref animationState);
-
-            // Step 1: Initialize the bone transform array with animation transforms.
-            AnimationPlayer.UpdateTime(ref animationState, GameTime);
-            animationPlayer.SampleBones(ref animationState, ref AnimationSet, CharacterModel.Bones, boneTransforms.Matrices);
-
-            // Step 2: Transform each bone transform by the chain of parent bone transforms.
-            // Note this works because the bones are required to be in order, where parentIndex < i for all bones.
-            // Remember that MonoGame, like most graphics systems, stores transformation matrices as rows instead of columns,
-            // which means that matrix multiplication order is reversed from the mathematical representation to apply transforms.
-            for (int i = 0; i < boneTransforms.Matrices.Length; ++i)
-            {
-                var parentIndex = CharacterModel.Bones[i].ParentIndex;
-                if (parentIndex >= 0)
-                {
-                    boneTransforms.Matrices[i] *= boneTransforms.Matrices[parentIndex];
-                }
-            }
-
-            // Step 3: Layer on an additional transformation to convert from local coordinate space to model coordinate space
-            // using the inverse bind matrix.
-            for (int i = 0; i < boneTransforms.Matrices.Length; ++i)
-            {
-                boneTransforms.Matrices[i] = CharacterModel.Bones[i].InverseBindMatrix * boneTransforms.Matrices[i];
-            }
-        }
-
-        private readonly void SelectAnimations(ref CharacterState characterState, ref AnimationState animationState)
-        {
-            if (characterState.IsRunning)
-            {
-                AnimationPlayer.Play(ref animationState, AnimationSet, AnimationLayer.Base, "run_forward");
-                AnimationPlayer.Play(ref animationState, AnimationSet, AnimationLayer.AdditiveBase, "hand_closed_left");
-                AnimationPlayer.Play(ref animationState, AnimationSet, AnimationLayer.AdditiveBase, "hand_closed_right");
-            }
-            else
-            {
-                AnimationPlayer.Play(ref animationState, AnimationSet, AnimationLayer.Base, "idle");
-            }
-
-            if (characterState.IsWaving)
-            {
-                AnimationPlayer.Play(ref animationState, AnimationSet, AnimationLayer.UpperBody, "wave");
-            }
-
-            if (characterState.IsHeadDown)
-            {
-                AnimationPlayer.Play(ref animationState, AnimationSet, AnimationLayer.AdditiveBase, "head_down");
-            }
-        }
-    }
-    
-    private struct DrawSystem : IForEach<Position, BoneTransforms>
-    {
-        public required GraphicsDevice GraphicsDevice;
-        public required Matrix CameraViewProjection;
-        public required Model CharacterModel;
-        public required SkinnedVertexColoredEffect Effect;
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public readonly void Update(ref Position position, ref BoneTransforms boneTransforms) {
-            Effect.Bones = boneTransforms.Matrices;
-            Effect.World = position.Transform;
-            Effect.WorldInverseTranspose = Matrix.Transpose(Matrix.Invert(position.Transform));
-            Effect.WorldViewProj = position.Transform * CameraViewProjection;
-            for (int meshIndex = 0; meshIndex < CharacterModel.Meshes.Length; ++meshIndex)
-            {
-                var mesh = CharacterModel.Meshes[meshIndex];
-                GraphicsDevice.SetVertexBuffer(mesh.VertexBuffer);
-                GraphicsDevice.Indices = mesh.IndexBuffer;
-
-                for (int effectPassIndex = 0; effectPassIndex < Effect.CurrentTechnique.Passes.Count; ++effectPassIndex)
-                {
-                    Effect.CurrentTechnique.Passes[effectPassIndex].Apply();
-                    GraphicsDevice.DrawIndexedPrimitives(PrimitiveType.TriangleList, 0, 0, mesh.PrimitiveCount);
-                }
-            }
-        }
     }
 }
