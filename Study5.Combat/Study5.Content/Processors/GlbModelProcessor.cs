@@ -77,6 +77,22 @@ public class GlbModelProcessor : ContentProcessor<SharpGLTF.Schema2.ModelRoot, W
             }
         }
 
+        var bones = BuildBones(input);
+
+        AnimationSet? animations = null;
+        if (IncludeAnimations)
+        {
+            // TODO: parse animations the same way the AnimationSetProcessor does.
+            // TODO: AnimationWriter
+            // TODO: AnimationReader
+        }
+
+        return new WritableModel(meshes, bones, animations);
+    }
+
+    /// <summary>The character's skeleton: also what the weapon paths are worked out on.</summary>
+    public static Bone[] BuildBones(SharpGLTF.Schema2.ModelRoot input)
+    {
         if (input.LogicalSkins.Count != 1)
         {
             throw new Exception("GlbModelProcessor requires exactly one armature.");
@@ -118,16 +134,7 @@ public class GlbModelProcessor : ContentProcessor<SharpGLTF.Schema2.ModelRoot, W
                 InverseBindMatrix = inverseBindMatrix
             };
         }
-
-        AnimationSet? animations = null;
-        if (IncludeAnimations)
-        {
-            // TODO: parse animations the same way the AnimationSetProcessor does.
-            // TODO: AnimationWriter
-            // TODO: AnimationReader
-        }
-
-        return new WritableModel(meshes, bones, animations);
+        return bones;
     }
 
     private static VertexBufferContent CreateColoredVertexBuffer(SharpGLTF.Schema2.MeshPrimitive primitive, bool srgbColorCorrection)

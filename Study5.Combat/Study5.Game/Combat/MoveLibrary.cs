@@ -60,6 +60,7 @@ public static class MoveLibrary
     /// <summary>First: a cut down from the right shoulder.</summary>
     public static readonly MoveDefinition Slash = new()
     {
+        Id = "slash",
         Name = "Slash",
         Duration = 0.54f,
         Hit = Light,
@@ -81,6 +82,7 @@ public static class MoveLibrary
     /// <summary>Second: a backhand, level, left to right.</summary>
     public static readonly MoveDefinition Backhand = new()
     {
+        Id = "backhand",
         Name = "Backhand",
         Duration = 0.56f,
         Hit = Light with { Damage = 13f, Knockback = 3.4f },
@@ -102,6 +104,7 @@ public static class MoveLibrary
     /// <summary>Third: a full spin that clears everyone around.</summary>
     public static readonly MoveDefinition Whirl = new()
     {
+        Id = "whirl",
         Name = "Whirl",
         Duration = 0.74f,
         Hit = Light with { Damage = 20f, PoiseDamage = 34f, HitStop = 0.085f, Knockback = 6.5f, Stagger = 0.7f, Trauma = 0.38f, Lift = 3.2f },
@@ -122,6 +125,7 @@ public static class MoveLibrary
     /// <summary>An overhead blow that shakes the ground. Hold to charge.</summary>
     public static readonly MoveDefinition Overhead = new()
     {
+        Id = "overhead",
         Name = "Overhead",
         Duration = 0.92f,
         Hit = new() { Damage = 32f, PoiseDamage = 70f, HitStop = 0.13f, Knockback = 7f, Stagger = 0.95f, Trauma = 0.6f, Lift = 4.5f, EnergyGain = 0.7f },
@@ -149,6 +153,7 @@ public static class MoveLibrary
     /// <summary>Out of a dodge: a long thrust.</summary>
     public static readonly MoveDefinition Thrust = new()
     {
+        Id = "thrust",
         Name = "Thrust",
         Duration = 0.56f,
         Hit = Light with { Damage = 18f, PoiseDamage = 30f, HitStop = 0.08f, Knockback = 5f, Trauma = 0.32f },
@@ -171,9 +176,10 @@ public static class MoveLibrary
     /// </summary>
     public static readonly MoveDefinition Finisher = new()
     {
+        Id = "finisher",
         Name = "Finisher",
         Duration = 1.3f,
-        Hit = new() { Damage = 150f, PoiseDamage = 0f, HitStop = 0.13f, Knockback = 10f, Stagger = 1.4f, Trauma = 0.8f, Lift = 5f, EnergyGain = 1f, Unblockable = true },
+        Hit = new() { Damage = 150f, PoiseDamage = 0f, HitStop = 0.13f, Knockback = 10f, Stagger = 1.4f, Trauma = 0.8f, Lift = 5f, EnergyGain = 1f, Unblockable = true, Finishing = true },
         LungeStart = 0.06f, LungeEnd = 0.2f, Lunge = 0f, LungeMax = 3f, StandOff = 1.05f,
         TurnUntil = 0.06f, TurnRateDegrees = 2400f,
         StabAt = 0.19f, BlowAt = 0.83f,
@@ -194,6 +200,7 @@ public static class MoveLibrary
     /// <summary>A bolt thrown from the free hand.</summary>
     public static readonly MoveDefinition CastBolt = new()
     {
+        Id = "cast_bolt",
         Name = "Bolt",
         Duration = 0.46f,
         Hit = new() { Damage = 26f, PoiseDamage = 45f, HitStop = 0.05f, Knockback = 6f, Stagger = 0.7f, Trauma = 0.35f, Lift = 3.5f, Ranged = true },
@@ -215,6 +222,7 @@ public static class MoveLibrary
     /// <summary>The free fist driven into the ground, the sword held clear behind: a wave of force all round.</summary>
     public static readonly MoveDefinition Nova = new()
     {
+        Id = "nova",
         Name = "Nova",
         Duration = 0.86f,
         Hit = new() { Damage = 0f, HitStop = 0.1f },
@@ -237,6 +245,7 @@ public static class MoveLibrary
 
     public static readonly MoveDefinition RaiderChop = new()
     {
+        Id = "raider_chop",
         Name = "Raider chop",
         Duration = 1.3f,
         Hit = new() { Damage = 12f, PoiseDamage = 25f, HitStop = 0.07f, Knockback = 5f, Stagger = 0.4f, Trauma = 0.4f },
@@ -258,6 +267,7 @@ public static class MoveLibrary
 
     public static readonly MoveDefinition RaiderSweep = new()
     {
+        Id = "raider_sweep",
         Name = "Raider sweep",
         Duration = 1.35f,
         Hit = new() { Damage = 10f, PoiseDamage = 25f, HitStop = 0.07f, Knockback = 5f, Stagger = 0.4f, Trauma = 0.35f },
@@ -280,6 +290,7 @@ public static class MoveLibrary
     /// <summary>The brute's hammer, overhead: unblockable, with a shockwave. Dodge it.</summary>
     public static readonly MoveDefinition BruteSlam = new()
     {
+        Id = "brute_slam",
         Name = "Brute slam",
         Duration = 2.1f,
         Hit = new() { Damage = 30f, PoiseDamage = 80f, HitStop = 0.13f, Knockback = 10f, Stagger = 0.9f, Trauma = 0.8f, Unblockable = true },
@@ -309,6 +320,7 @@ public static class MoveLibrary
     /// <summary>The brute's level swing: slow, wide, and it can be parried.</summary>
     public static readonly MoveDefinition BruteSwing = new()
     {
+        Id = "brute_swing",
         Name = "Brute swing",
         Duration = 1.75f,
         Hit = new() { Damage = 20f, PoiseDamage = 60f, HitStop = 0.1f, Knockback = 9f, Stagger = 0.7f, Trauma = 0.6f },
@@ -331,6 +343,7 @@ public static class MoveLibrary
 
     public static readonly MoveDefinition HexBolt = new()
     {
+        Id = "hex_bolt",
         Name = "Hex bolt",
         Duration = 1.4f,
         Hit = new() { Damage = 11f, PoiseDamage = 25f, HitStop = 0.05f, Knockback = 4f, Stagger = 0.35f, Trauma = 0.35f, Ranged = true },
@@ -348,6 +361,10 @@ public static class MoveLibrary
             new(1.4f, StaffGuard, Ease.InOut),
         ],
     };
+
+    /// <summary>Every move, by ID.</summary>
+    public static readonly Definitions<MoveDefinition> Moves = new(
+        Slash, Backhand, Whirl, Overhead, Thrust, Finisher, CastBolt, Nova, RaiderChop, RaiderSweep, BruteSlam, BruteSwing, HexBolt);
 
     static MoveLibrary()
     {

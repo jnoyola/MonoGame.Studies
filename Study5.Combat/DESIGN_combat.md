@@ -4,11 +4,15 @@ Each decision below says what was chosen, why, and where the precedent comes fro
 
 ## The fight as data
 
-**One kind of fighter.** The player and every enemy are entities with the same components, moved by the same systems. Only who fills in `FighterIntent` differs: the buttons, a brain, or the demo player. An enemy can do nothing the player's systems don't already handle, and a new enemy is a `FighterDefinition` and some moves.
+**One kind of fighter.** The player and every enemy are entities with the same components, moved by the same systems. Only who fills in `FighterIntent` differs: the buttons, a brain, or the demo player. A tag, `PlayerControlled`, says whom the player controls. `Side` says only who fights whom, so an ally could stand on the player's side without being mistaken for them. An enemy can do nothing the player's systems don't already handle, and a new enemy is a `FighterDefinition` and some moves.
 
 **The order of a step.** Clocks, intents, actions, movement, hits, projectiles, damage, then what follows a death. The simulation runs at 120 Hz (Study 3) and is drawn between steps. Systems hand each other work through fixed buffers in `CombatStore`. Entities change archetype (dying, spawning) only after the queries over them have finished.
 
-**The fight never knows about its presentation.** It reports cues (hit, parry, telegraph), and effects, camera, sound and HUD each decide what to make of them. Source: Unreal's Gameplay Ability System separates gameplay cues the same way.
+**The fight never knows about its presentation.** `CombatSimulation` creates the fighters and steps the fight with no graphics device, model or picture, so it could run on a server.
+- It reports cues (hit, parry, telegraph), and effects, camera, sound and HUD each decide what to make of them. Source: Unreal's Gameplay Ability System separates gameplay cues the same way.
+- `FighterVisuals` gives a body to each fighter it finds in the fight, from a pool, and takes it back once the fighter is gone. Source: [Photon Quantum's entity views](https://doc.photonengine.com/quantum/current/manual/entityview), which appear and go with the simulation's entities while the simulation isn't aware of them.
+
+**Definitions have IDs.** Fighters and moves are fixed definitions with an ID that stays the same when a name or a number changes, and what a fight changes is kept in components. Two definitions with the same ID are refused at load. The finisher is a move whose hit says so (`HitProfile.Finishing`), not one the systems recognise.
 
 **Moves are data.** A `MoveDefinition` holds the weapon's path, the windows (active, turning, cancels), the hit and what it chains into. Sources: Unreal's anim montages and notifies; fighting games' frame data.
 
@@ -16,9 +20,10 @@ Each decision below says what was chosen, why, and where the precedent comes fro
 
 **Clips fitted to the timing.** The slash, backhand, overhead, bolt, nova, the brute's slam and the hexer's bolt are clips from Meshy's library.
 - A `ClipTrack` says which moment of the clip belongs to which moment of the move. The move's timing stays the one tuned for play, and the clip speeds up or slows down to strike on it. Precedent: play rates and sections in Unreal's montages.
-- At load, `ClipBaker` reads the hands' path out of the clip into the move's keys. The simulation never samples a skeleton, and the hit test, the trail and the picture still share one path.
+- When content is built, `ClipBaker` reads the hands' path out of the clip into keys, saved as `weapon_paths`. The game loads those and never samples a skeleton to fight, and the hit test, the trail and the picture still share one path. Precedent: [Photon's Quantum Animator sample](https://doc.photonengine.com/quantum/current/technical-samples/quantum-animator-sample/overview), whose baker extracts the motion of bones from clips for hitboxes in the simulation.
+- Changing a move or a clip bakes the paths again on the next build.
 - The clips were made with empty hands, whose fists point a sword at odd angles. So the clip says where the hand goes, and the sword's direction is worked out from the arm.
-- In a one-handed cut the blade trails the forearm, opposite to its travel, and whips forward as the blow lands. The edge is on the knuckles' side of a fist, so a trailing blade leads with its edge. `CutBaker` does this once at load and writes it into the move's keys, so hits, trail and picture still share one path.
+- In a one-handed cut the blade trails the forearm, opposite to its travel, and whips forward as the blow lands. The edge is on the knuckles' side of a fist, so a trailing blade leads with its edge. `CutBaker` does this in the same build step, so hits, trail and picture still share one path.
 - An overhead keeps a written arc. Its elbows flare out and the knuckles with them, so the handle turns in the grip until the edge faces the arc.
 - The feet follow the clip's stance but step in the world, because an attack's lunge varies in length.
 
@@ -84,5 +89,5 @@ Each decision below says what was chosen, why, and where the precedent comes fro
 ## Performance
 
 - Fighters are posed on one thread. At 2.5 ms a frame for a crowd of 48, spreading the work over threads (Study 1) isn't worth its complexity.
-- Everything a fight needs is made at load. `FighterFactory.Warm` creates and removes a crowd so Arch already has storage for each kind of entity, the fallen included. Sounds play through voices made in advance, as `SoundEffect.Play` allocates each time.
+- Everything a fight needs is made at load. `CombatSimulation` creates and removes a crowd (`FighterFactory.Warm`) so Arch already has storage for each kind of entity, the fallen included. Sounds play through voices made in advance, as `SoundEffect.Play` allocates each time.
 - `--demo --crowd` replays the same fight every run, for measuring before and after a change.

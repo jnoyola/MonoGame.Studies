@@ -9,6 +9,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Study5.ContentFramework\Study5.ContentFramework.csproj" />
+    <!-- For the moves, and the skeleton code that works out where each takes the weapon. -->
+    <ProjectReference Include="..\Study5.Game\Study5.Game.csproj" />
   </ItemGroup>
 
   <ItemGroup>

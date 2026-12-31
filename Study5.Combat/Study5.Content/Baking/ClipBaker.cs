@@ -2,11 +2,12 @@ using Microsoft.Xna.Framework;
 using Study5.ContentFramework.Models;
 using Study5.Game.Animations;
 using Study5.Game.Combat;
+using Study5.Game.Presentation;
 
-namespace Study5.Game.Presentation;
+namespace Study5.Content.Baking;
 
 /// <summary>
-/// Reads the weapon paths of moves that have a clip out of the clip, once, at load. The simulation then
+/// Reads the weapon path of a move that has a clip out of the clip. The simulation then
 /// sweeps a table of keys as it does for a written move and never samples a skeleton, and what it sweeps is
 /// what the clip draws. The clips were made with empty hands, whose fists point a sword at odd angles, so
 /// the weapon's direction and whether both hands hold it stay as the move's own keys say.
@@ -15,26 +16,21 @@ public static class ClipBaker
 {
     private const float Step = 1f / 90f;
 
-    public static void Bake(FighterRig rig, Model model, AnimationSet animations, params MoveDefinition[] moves)
+    public static PoseKey[] Bake(FighterRig rig, Model model, AnimationSet animations, MoveDefinition move, ClipTrack clip)
     {
         var pose = new SkeletonPose(model);
-        foreach (var move in moves)
+        var written = move.Keys;
+        var keys = new List<PoseKey>();
+        // The first written key is the wind-up, which the fighter flows into from any pose; the last is its guard.
+        var start = MathF.Min(clip.Start, written[0].Time);
+        for (var time = start; time < clip.End + Step * 0.5f; time += Step)
         {
-            if (move.Clip is not { } clip)
-                continue;
-            var written = move.Keys;
-            var keys = new List<PoseKey>();
-            // The first written key is the wind-up, which the fighter flows into from any pose; the last is its guard.
-            var start = MathF.Min(clip.Start, written[0].Time);
-            for (var time = start; time < clip.End + Step * 0.5f; time += Step)
-            {
-                var key = WeaponPath.Sample(written, in written[0].Pose, time);
-                Read(rig, pose, animations, clip.Name, clip.At(time), ref key);
-                keys.Add(new PoseKey(time, key, keys.Count == 0 ? Ease.Out : Ease.Linear));
-            }
-            keys.Add(new PoseKey(move.Duration, written[^1].Pose, Ease.InOut));
-            move.Keys = [.. keys];
+            var key = WeaponPath.Sample(written, in written[0].Pose, time);
+            Read(rig, pose, animations, clip.Name, clip.At(time), ref key);
+            keys.Add(new PoseKey(time, key, keys.Count == 0 ? Ease.Out : Ease.Linear));
         }
+        keys.Add(new PoseKey(move.Duration, written[^1].Pose, Ease.InOut));
+        return [.. keys];
     }
 
     private static void Read(FighterRig rig, SkeletonPose pose, AnimationSet animations, string clip, float time, ref WeaponPose key)

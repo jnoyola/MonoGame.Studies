@@ -24,6 +24,8 @@ public sealed record HitProfile
     public bool Ranged;
     /// <summary>Energy a fighter who has any gains for landing it.</summary>
     public float EnergyGain;
+    /// <summary>A finisher's last blow: the only one that lands on someone held, and it slows time.</summary>
+    public bool Finishing;
 }
 
 /// <summary>How a cast spell flies; what it does on landing is its move's <see cref="MoveDefinition.Hit"/>.</summary>
@@ -45,13 +47,21 @@ public sealed record ShotDefinition
 /// be cut short into what. Everything a designer tunes, and no behaviour; players and enemies use the
 /// same (Unreal's animation montages with notify windows; Street Fighter's startup, active, recovery).
 /// </summary>
-public sealed class MoveDefinition
+public sealed class MoveDefinition : IDefinition
 {
+    public required string Id { get; init; }
+    /// <summary>What it is called, for people: may change, or be shared.</summary>
     public required string Name;
+    /// <summary>The weapon's path as written.</summary>
     public required PoseKey[] Keys;
     /// <summary>
-    /// The clip that moves the body, if there is one. Of the keys, only the weapon's direction and the grip
-    /// then count, and where the hands go is read from the clip at load (<see cref="Presentation.ClipBaker"/>).
+    /// The weapon's path as fought with and drawn: the written keys, or what the content build made of them
+    /// (<see cref="WeaponPaths"/>).
+    /// </summary>
+    public PoseKey[] Path { get => field ?? Keys; internal set; }
+    /// <summary>
+    /// The clip that moves the body, if there is one. Of the written keys, only the weapon's direction and
+    /// the grip then count, and where the hands go is read from the clip when the content is built.
     /// </summary>
     public ClipTrack? Clip;
     /// <summary>The free hand is open, to cast with.</summary>

@@ -27,6 +27,7 @@ public sealed class ActionSystem(CombatStore store)
             var commands = chunk.GetSpan<CharacterCommand>();
             var clocks = chunk.GetSpan<LocalClock>();
             var fighters = chunk.GetSpan<Fighter>();
+            var isPlayer = chunk.Has<PlayerControlled>();
             var energies = chunk.Has<Energy>() ? chunk.GetSpan<Energy>() : default;
             for (int i = 0; i < chunk.Count; ++i)
             {
@@ -35,6 +36,7 @@ public sealed class ActionSystem(CombatStore store)
                     Entity = chunk.Entity(i),
                     Fighter = fighters[i],
                     Dt = clocks[i].Dt,
+                    IsPlayer = isPlayer,
                 };
                 var none = new Energy();
                 Advance(in self, ref actions[i], in intents[i], in bodies[i], ref commands[i], ref energies.IsEmpty ? ref none : ref energies[i]);
@@ -47,7 +49,7 @@ public sealed class ActionSystem(CombatStore store)
         public Entity Entity;
         public Fighter Fighter;
         public float Dt;
-        public readonly bool IsPlayer => Fighter.Side == 0;
+        public bool IsPlayer;
     }
 
     private void Advance(in Self self, ref ActionState action, in FighterIntent intent, in CharacterBody body, ref CharacterCommand command, ref Energy energy)
@@ -108,7 +110,8 @@ public sealed class ActionSystem(CombatStore store)
                     break;
                 }
                 Face(ref command, in body, action.Target, 900f);
-                if (store.World.Get<ActionState>(action.Target).Time >= MoveLibrary.Finisher.StabAt)
+                ref var theirs = ref store.World.Get<ActionState>(action.Target);
+                if (theirs.Time >= theirs.Move!.StabAt)
                     action.Pose = WeaponPose.Blend(in action.Pose, in MoveLibrary.Skewered, Approach(26f, dt));
                 break;
             default:
@@ -400,7 +403,7 @@ public sealed class ActionSystem(CombatStore store)
             command.FaceRateDegrees = move.TurnRateDegrees;
         }
 
-        action.Pose = WeaponPath.Sample(move.Keys, in action.From, action.Time);
+        action.Pose = WeaponPath.Sample(move.Path, in action.From, action.Time);
 
         if (move.Finisher)
             Finish(in self, in action, move);
@@ -418,17 +421,18 @@ public sealed class ActionSystem(CombatStore store)
                 Subject = self.Entity, Position = body.Position + Vector3.Up * 1.2f, ByPlayer = self.IsPlayer,
             });
         }
-        if (move.Shot is { } shot && Crossed(in action, move.CastAt) && !action.CastDone)
+        if (move.Shot is not null && Crossed(in action, move.CastAt) && !action.CastDone)
         {
             action.CastDone = true;
-            Shoot(in self, in action, in body, shot, move.Hit);
+            Shoot(in self, in action, in body, move);
         }
         if (action.Time >= move.Duration)
             Free(ref action);
     }
 
-    private void Shoot(in Self self, in ActionState action, in CharacterBody body, ShotDefinition shot, HitProfile hit)
+    private void Shoot(in Self self, in ActionState action, in CharacterBody body, MoveDefinition move)
     {
+        var shot = move.Shot!;
         var turn = Matrix.CreateRotationY(body.Yaw);
         var scale = self.Fighter.Definition.Scale;
         var from = shot.FromFreeHand ? action.Pose.OffHand : action.Pose.Hand + action.Pose.Blade * 0.6f;
@@ -449,8 +453,7 @@ public sealed class ActionSystem(CombatStore store)
             Target = action.Target,
             HasTarget = action.HasTarget,
             Side = self.Fighter.Side,
-            Hit = hit,
-            Shot = shot,
+            Move = move,
         });
         store.AddCue(new Cue { Kind = CueKind.Cast, Subject = self.Entity, Position = origin, Direction = direction, ByPlayer = self.IsPlayer });
     }

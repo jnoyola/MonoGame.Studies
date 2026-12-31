@@ -8,6 +8,7 @@ public static class Roster
 {
     public static readonly FighterDefinition Hero = new()
     {
+        Id = "hero",
         Name = "Hero",
         Movement = new CharacterSettings { RunSpeed = 5.8f, SprintSpeed = 8f, GroundAcceleration = 55f, GroundBraking = 60f, GroundFriction = 12f, TurnRateDegrees = 900f },
         Weapon = WeaponKind.Sword,
@@ -20,6 +21,7 @@ public static class Roster
 
     public static readonly FighterDefinition Raider = new()
     {
+        Id = "raider",
         Name = "Raider",
         Movement = new CharacterSettings { WalkSpeed = 1.5f, RunSpeed = 4.2f, GroundAcceleration = 18f, GroundBraking = 26f, TurnRateDegrees = 420f },
         Weapon = WeaponKind.Cleaver,
@@ -34,6 +36,7 @@ public static class Roster
 
     public static readonly FighterDefinition Brute = new()
     {
+        Id = "brute",
         Name = "Brute",
         Movement = new CharacterSettings { Radius = 0.42f, Height = 2.3f, WalkSpeed = 1.3f, RunSpeed = 3.2f, GroundAcceleration = 12f, GroundBraking = 20f, TurnRateDegrees = 260f },
         Weapon = WeaponKind.Hammer,
@@ -54,6 +57,7 @@ public static class Roster
 
     public static readonly FighterDefinition Hexer = new()
     {
+        Id = "hexer",
         Name = "Hexer",
         Movement = new CharacterSettings { WalkSpeed = 1.4f, RunSpeed = 3.8f, GroundAcceleration = 16f, GroundBraking = 24f, TurnRateDegrees = 420f },
         Weapon = WeaponKind.Staff,
@@ -75,6 +79,7 @@ public static class Roster
     /// <summary>A raider that only stands there, to practise on.</summary>
     public static readonly FighterDefinition Dummy = new()
     {
+        Id = "dummy",
         Name = "Dummy",
         Movement = Raider.Movement,
         Weapon = WeaponKind.Cleaver,
@@ -84,4 +89,7 @@ public static class Roster
         Health = 160f,
         Poise = 20f,
     };
+
+    /// <summary>Every fighter, by ID.</summary>
+    public static readonly Definitions<FighterDefinition> Fighters = new(Hero, Raider, Brute, Hexer, Dummy);
 }

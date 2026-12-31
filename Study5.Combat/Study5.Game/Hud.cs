@@ -13,7 +13,7 @@ namespace Study5.Game;
 /// The fight's readouts, the prompts for the device in use and the study's toggles. Text is rebuilt only
 /// when it changes.
 /// </summary>
-public sealed class Hud(PlayerControls controls, CombatStore store, EncounterSystem encounter)
+public sealed class Hud(PlayerControls controls, CombatStore store, FighterVisuals visuals, EncounterSystem encounter)
 {
     private int _builtVersion = -1;
     private InputDevice _builtDevice;
@@ -119,7 +119,7 @@ public sealed class Hud(PlayerControls controls, CombatStore store, EncounterSys
             if (vitals.Health >= vitals.MaxHealth)
                 continue;
             var definition = store.World.Get<Fighter>(entity).Definition;
-            var over = store.World.Get<Visual>(entity).Data.RenderPosition + Vector3.Up * (2.05f * definition.Scale);
+            var over = visuals.Of(entity).RenderPosition + Vector3.Up * (2.05f * definition.Scale);
             var at = viewport.Project(over, projection, view, Matrix.Identity);
             if (at.Z is < 0f or > 1f)
                 continue;
@@ -135,7 +135,7 @@ public sealed class Hud(PlayerControls controls, CombatStore store, EncounterSys
     {
         if (!store.World.IsAlive(store.Player) || store.World.Get<LockOn>(store.Player) is not { Active: true } lockOn || !store.IsAlive(lockOn.Target))
             return;
-        var target = store.World.Get<Visual>(lockOn.Target).Data;
+        var target = visuals.Of(lockOn.Target);
         var at = viewport.Project(target.RenderPosition + Vector3.Up * (1.15f * target.Definition.Scale), projection, view, Matrix.Identity);
         if (at.Z is < 0f or > 1f)
             return;
@@ -158,7 +158,7 @@ public sealed class Hud(PlayerControls controls, CombatStore store, EncounterSys
             var entity = store.Fighters[i];
             if (entity == store.Player || !store.IsOpen(entity))
                 continue;
-            var target = store.World.Get<Visual>(entity).Data;
+            var target = visuals.Of(entity);
             var at = viewport.Project(target.RenderPosition + Vector3.Up * (1.25f * target.Definition.Scale), projection, view, Matrix.Identity);
             if (at.Z is < 0f or > 1f)
                 continue;

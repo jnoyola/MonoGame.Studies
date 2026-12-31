@@ -101,6 +101,10 @@ public sealed class CombatStore : IDisposable
     public readonly HitEvent[] Hits = new HitEvent[MaxHits];
     public int HitCount;
 
+    /// <summary>This step's killing blows, from <see cref="Systems.DamageSystem"/>: how each of the fallen is thrown.</summary>
+    public readonly HitEvent[] Deaths = new HitEvent[MaxFighters];
+    public int DeathCount;
+
     /// <summary>Spells cast this step: made into entities once no query is running.</summary>
     public readonly Projectile[] Shots = new Projectile[MaxShots];
     public int ShotCount;
@@ -150,6 +154,9 @@ public sealed class CombatStore : IDisposable
     }
 
     public bool IsAlive(Entity entity) => World.IsAlive(entity) && !World.Has<Dead>(entity);
+
+    /// <summary>Whether this is the fighter the player plays, dead or alive.</summary>
+    public bool IsPlayer(Entity entity) => World.IsAlive(entity) && World.Has<PlayerControlled>(entity);
 
     /// <summary>Whether a fighter could be finished now.</summary>
     public bool IsOpen(Entity entity) => IsAlive(entity) && World.Get<ActionState>(entity).Kind == ActionKind.Stagger && World.Get<Vitals>(entity).Open > 0f;
