@@ -92,13 +92,14 @@ follows. Where our implementation differs from the standard one, the entry says 
 - **Precedent:** Marius Bjørge, "Bandwidth-Efficient Rendering" (SIGGRAPH 2015); Unreal's Background Blur widget.
 - **Difference:** Glass shows the scene but not other UI underneath it, which would need a blur per layer.
 
-### FXAA on the scene, not the UI
-- **What:** The scene's texture isn't multisampled. Its copy to the screen smooths edges with FXAA, and the UI
-  is drawn over that.
-- **Why:** The first version used a 4x multisampled texture. On macOS, paced runs stalled for about a quarter
-  of a second every few hundred frames. Timing the steps put the stall between the end of the scene and the
-  first blur pass, where MonoGame resolves the samples. Without multisampling there were no stalls in 4,900
-  frames. We haven't established why the driver does it, or whether Windows does.
-- **Precedent:** Timothy Lottes, FXAA (NVIDIA, 2009). Engines draw the UI after antialiasing, so text isn't blurred.
+### Antialiasing on the scene, not the UI
+- **What:** The scene's texture has 4x MSAA. On macOS, or where the texture can't be multisampled, its copy to the
+  screen smooths edges with FXAA instead. The UI is drawn over the result either way.
+- **Why:** MSAA smooths edges better and leaves textures sharp. On macOS, though, paced runs with it stalled for
+  about a quarter of a second every few hundred frames. Timing the steps put the stall between the end of the scene
+  and the first blur pass, where MonoGame resolves the samples. Without multisampling there were no stalls in 4,900
+  frames. We haven't established why the driver does it. Windows (GeForce RTX 2080) doesn't stall.
+- **Precedent:** MSAA in Unreal's forward renderer; Timothy Lottes, FXAA (NVIDIA, 2009). Engines draw the UI after
+  antialiasing, so text isn't blurred.
 - **Difference:** This is the short form of FXAA. It leaves an occasional speck on small, detailed shapes, such as
-  the faces of distant characters, that multisampling would average away.
+  the faces of distant characters, that multisampling averages away.

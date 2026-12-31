@@ -82,7 +82,10 @@ Each decision below says what was chosen, why, and where the precedent comes fro
 - Meshy's casts use the right hand, which holds the sword here. The script mirrors them, so magic is the free hand's.
 - The visor is found by where each texel lies on the model, so the script would need new heights for another helmet.
 
-**FXAA instead of 4x MSAA.** With Study 2's multisampled HDR scene, the game stalled for 0.24 to 0.3 s every 7 to 15 s on a Mac (DesktopGL), even with nobody fighting. Without multisampling there was no stall in a 40 s run of the same scene, nor in a 40 s crowd fight. The cause inside the driver isn't known, and it hasn't been checked on Windows. Edges are smoothed in the last pass instead (Timothy Lottes, FXAA, 2009), which is a little softer.
+**4x MSAA, with FXAA on macOS.** Fast blades and thin seams in the floor need detail finer than a pixel, which multisampling has and FXAA (Timothy Lottes, 2009) can only blur. Precedent: Unreal's forward renderer.
+- On a Mac (DesktopGL) the game stalled for 0.24 to 0.3 s every 7 to 15 s with a multisampled scene, even with nobody fighting, and never without. The cause inside the driver isn't known. It doesn't happen on Windows (GeForce RTX 2080). So the Mac gets FXAA in a last pass, as does any machine that can't multisample.
+- MonoGame's OpenGL samples hold 8 bits a channel, whatever format is asked for. Light would be cut off at 1, and nothing would bloom. `MultisampledTarget` gives them half floats by calling OpenGL through MonoGame's internals. **Experimental**: the standard is an engine that passes the format on. If a new version of MonoGame moves those internals, the game falls back to FXAA.
+- Samples are averaged before tone mapping, so an edge against something very bright is smoothed less. The usual remedy is to weigh each sample by its brightness (Brian Karis, "Tone Mapping", 2013), which needs a resolve in a shader. MonoGame offers none.
 
 **Placeholder sound.** All sounds are synthesised at load from noise and sines. A game would layer recordings.
 

@@ -6,13 +6,16 @@ namespace Study5.Game.Rendering;
 
 /// <summary>
 /// The HDR scene and its resolve: Study 2's bloom (threshold, a downsampled chain, a tent back up), then
-/// one pass for tone, the punch of impacts, the grey of slow motion and the red of being hurt, and FXAA.
-/// Study 2's 4x MSAA scene stalled for a quarter of a second every 7 to 15 seconds here (macOS, OpenGL);
-/// the same scene without MSAA never did, so edges are smoothed in the last pass instead.
+/// one pass for tone, the punch of impacts, the grey of slow motion and the red of being hurt.
+/// Edges are smoothed by 4x MSAA. Where the scene can't be multisampled, a last pass of FXAA does it instead.
 /// </summary>
 public sealed class PostProcess : IDisposable
 {
     private const int MaxLevels = 5;
+
+    // On macOS (OpenGL), resolving a multisampled scene stalled for a quarter of a second every 7 to 15 seconds.
+    private static readonly int Samples = OperatingSystem.IsMacOS() ? 0 : 4;
+
     private readonly GraphicsDevice _device;
     private readonly Effect _effect;
     private readonly EffectParameter _source, _bloom, _texel, _punch, _grey, _edge;
@@ -77,7 +80,8 @@ public sealed class PostProcess : IDisposable
         _grey.SetValue(Grey);
         _edge.SetValue(Edge);
         Pass(_composite, _scene!, _picture);
-        Pass(_antialias, _picture!, null);
+        if (_picture is not null)
+            Pass(_antialias, _picture, null);
     }
 
     private void Pass(EffectTechnique technique, RenderTarget2D from, RenderTarget2D? to)
@@ -96,8 +100,10 @@ public sealed class PostProcess : IDisposable
     private void CreateTargets(int width, int height)
     {
         DisposeTargets();
-        _scene = new RenderTarget2D(_device, width, height, false, SurfaceFormat.HalfVector4, DepthFormat.Depth24Stencil8, 0, RenderTargetUsage.DiscardContents);
-        _picture = new RenderTarget2D(_device, width, height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
+        _scene = MultisampledTarget.CreateHdr(_device, width, height, Samples);
+        // FXAA works on the finished picture, so it needs one to read. Otherwise the picture goes straight to the screen.
+        _picture = _scene.MultiSampleCount > 1 ? null
+            : new RenderTarget2D(_device, width, height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
         _levelCount = 0;
         for (int i = 0; i < MaxLevels && Math.Min(width, height) >> (i + 1) >= 8; ++i)
         {

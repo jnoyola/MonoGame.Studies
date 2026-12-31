@@ -21,12 +21,14 @@ VSOutput VS(float4 position : POSITION0, float2 uv : TEXCOORD0)
     return output;
 }
 
+float4 Copy(VSOutput input) : SV_Target0 { return SAMPLE_TEXTURE(Source, input.UV); }
+
 float Luma(float2 uv) { return dot(SAMPLE_TEXTURE(Source, uv).rgb, float3(0.299, 0.587, 0.114)); }
 
 // The scene on its way to the screen, with its edges smoothed: the short form of FXAA (Timothy Lottes,
 // NVIDIA, 2009). It blurs along an edge, found from the brightness of the corners around the pixel. The UI
 // is drawn over the result, so its text is never touched.
-float4 Copy(VSOutput input) : SV_Target0
+float4 Smooth(VSOutput input) : SV_Target0
 {
     float2 h = HalfTexel;
     float4 middle = SAMPLE_TEXTURE(Source, input.UV);
@@ -76,5 +78,6 @@ float4 Up(VSOutput input) : SV_Target0
 }
 
 TECHNIQUE(Copy, VS, Copy);
+TECHNIQUE(Smooth, VS, Smooth);
 TECHNIQUE(Down, VS, Down);
 TECHNIQUE(Up, VS, Up);
