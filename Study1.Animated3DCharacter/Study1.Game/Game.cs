@@ -22,7 +22,7 @@ public class Game : Microsoft.Xna.Framework.Game
     private Grid? _grid;
 
     private World _world;
-    private QueryDescription _stateQuery;
+    private QueryDescription _actionQuery;
     private QueryDescription _animationQuery;
     private QueryDescription _drawQuery;
 
@@ -59,7 +59,7 @@ public class Game : Microsoft.Xna.Framework.Game
         _world = World.Create();
         World.SharedJobScheduler = new(ecsSchedulerConfig);
         AnimationSystem.Initialize(ecsSchedulerConfig.ThreadCount);
-        _stateQuery = new QueryDescription().WithAll<CharacterState, ActionTimer>();
+        _actionQuery = new QueryDescription().WithAll<CharacterState, ActionTimer>();
         _animationQuery = new QueryDescription().WithAll<CharacterState, AnimationState, BoneTransforms>();
         _drawQuery = new QueryDescription().WithAll<Position, BoneTransforms>();
     }
@@ -109,7 +109,7 @@ public class Game : Microsoft.Xna.Framework.Game
                 // Seeded by character, so the crowd waves the same way every run, whichever threads update it.
                 // The first wave falls anywhere in an average interval, so waves are spread out from the start.
                 var random = new XorShiftRandom(seed: rowIndex * CharacterColCount + colIndex);
-                var firstWave = random.NextSingle() * (StateSystem.MinWaveInterval + StateSystem.MaxWaveInterval) / 2;
+                var firstWave = random.NextSingle() * (ActionSystem.MinWaveInterval + ActionSystem.MaxWaveInterval) / 2;
                 _world.Create(
                     new Position(transform),
                     new CharacterState(rowIndex, colIndex, false, false, false),
@@ -173,13 +173,13 @@ public class Game : Microsoft.Xna.Framework.Game
 
         _prevKeyboardState = keyboardState;
 
-        // Perform state updates for all characters.
-        var stateSystem = new StateSystem
+        // Decide what each character does.
+        var actionSystem = new ActionSystem
         {
             GameTime = gameTime,
             IsHeadDown = _isHeadDown
         };
-        _world.InlineParallelQuery<StateSystem, CharacterState, ActionTimer>(in _stateQuery, ref stateSystem);
+        _world.InlineParallelQuery<ActionSystem, CharacterState, ActionTimer>(in _actionQuery, ref actionSystem);
 
         base.Update(gameTime);
     }

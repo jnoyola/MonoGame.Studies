@@ -5,7 +5,7 @@ using Microsoft.Xna.Framework;
 namespace Study1.Game.Systems;
 
 /// <summary>Decides what each character does: when it starts running, when it waves and whether its head is down.</summary>
-internal struct StateSystem : IForEach<CharacterState, ActionTimer>
+internal struct ActionSystem : IForEach<CharacterState, ActionTimer>
 {
     // Seconds between one character's waves: about 17 on average.
     public const float MinWaveInterval = 8f;
