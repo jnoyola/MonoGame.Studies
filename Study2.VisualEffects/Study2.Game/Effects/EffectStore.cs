@@ -39,6 +39,10 @@ public sealed class EffectStore(int kindCount) : IDisposable
     public int[] SlotInstance = [];
     public Entity[] SlotEntity = [];
 
+    // Which use of each instance is current (EffectHandle), counted up as each one ends; from 1, so a default
+    // handle matches none.
+    public int[] SlotGeneration = [];
+
     // Each kind's free instances, as a stack (the lowest index on top, so first spawns take the first built).
     public readonly int[][] FreeSlots = new int[kindCount][];
     public readonly int[] FreeSlotCount = new int[kindCount];
@@ -85,6 +89,8 @@ public sealed class EffectStore(int kindCount) : IDisposable
         SlotEmitterCount = new int[total];
         SlotInstance = new int[total];
         SlotEntity = new Entity[total];
+        SlotGeneration = new int[total];
+        Array.Fill(SlotGeneration, 1);
         LiveSlots = new int[total];
         SlotLivePosition = new int[total];
         Array.Fill(SlotLivePosition, -1);

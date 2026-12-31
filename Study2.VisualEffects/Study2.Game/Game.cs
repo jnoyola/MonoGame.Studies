@@ -191,6 +191,7 @@ public class Game : Microsoft.Xna.Framework.Game, IParticleHost
         _ribbonSystem.Step(deltaTime);
         for (int i = 0; i < _effectStore.PlayingSlotCount; ++i)
             slots[live[i]].LateUpdate(deltaTime);
+        _effectLifecycleSystem.StopFinished(slots);
 
         var lights = _pipeline.Preparing.Lights;
         lights.Clear();

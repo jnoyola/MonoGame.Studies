@@ -133,6 +133,20 @@ public sealed class ChainLightningEffect
         }
     }
 
+    /// <summary>Whether every link has struck for the last time and the impacts' lights, bursts and decals are over.</summary>
+    public bool HasPlayedOut
+    {
+        get
+        {
+            if (_links > 0 && _elapsed < (_links - 1) * Definition.HopDelay + Definition.LinkDuration)
+                return false;
+            foreach (ref readonly var light in _lights.AsSpan())
+                if (light.IsLit)
+                    return false;
+            return _impact.HasPlayedOut;
+        }
+    }
+
     /// <summary>Lays one new jagged arc along a link; the first strike also hits its target.</summary>
     private void Strike(int link)
     {

@@ -11,7 +11,9 @@ namespace Study2.Game.Effects;
 /// the entity is destroyed and the instance goes back to its pool. Cf. Niagara's component pool
 /// (UNiagaraComponentPool: components prepared once, reset and reused, released automatically when the
 /// system completes) and Deactivate (spawning stops, live particles finish); Unity's ObjectPool and
-/// ParticleSystem.Stop(StopEmitting). A pool that runs dry takes back a stopping instance of its kind
+/// ParticleSystem.Stop(StopEmitting). An effect that plays to its end stops by itself
+/// (<see cref="StopFinished"/>), so a one-shot can be spawned and forgotten. Callers hold an
+/// <see cref="EffectHandle"/>, which stops referring to anything once its effect is over. A pool that runs dry takes back a stopping instance of its kind
 /// early, cutting its particles short (cf. Niagara effect types' instance limits, which cull the oldest
 /// instances). No allocation per frame; spawning, stopping and releasing allocate nothing.
 /// <para>
@@ -30,10 +32,10 @@ public sealed class EffectLifecycleSystem(EffectStore effects, ParticleStore par
 
     /// <summary>
     /// Starts an effect of <paramref name="kind"/>: a free instance (or a stopping one taken back), its
-    /// emitters as registered with no ribbon strip in progress, live as playing. Returns its instance, for
-    /// the caller to place.
+    /// emitters as registered with no ribbon strip in progress, live as playing. Returns its handle, whose
+    /// instance the caller places.
     /// </summary>
-    public int Spawn(int kind)
+    public EffectHandle Spawn(int kind)
     {
         var slot = AcquireSlot(kind);
         var first = effects.SlotFirstEmitter[slot];
@@ -47,11 +49,42 @@ public sealed class EffectLifecycleSystem(EffectStore effects, ParticleStore par
         }
         effects.SlotEntity[slot] = effects.World.Create(new EffectInstance { Slot = slot });
         AddLive(slot);
-        return slot;
+        return new EffectHandle(slot, effects.SlotGeneration[slot]);
     }
 
-    /// <summary>Stops a playing effect: it emits nothing more, and its instance is released once its particles have died.</summary>
-    public void Stop(int slot)
+    /// <summary>Whether the effect is still playing: not stopped, not finished, and its instance not reused since.</summary>
+    public bool IsPlaying(EffectHandle effect) =>
+        (uint)effect.Slot < (uint)effects.SlotCount
+        && effects.SlotGeneration[effect.Slot] == effect.Generation
+        && (uint)effects.SlotLivePosition[effect.Slot] < (uint)effects.PlayingSlotCount;
+
+    /// <summary>
+    /// Stops an effect: it emits nothing more, and its instance is released once its particles have died.
+    /// Does nothing if it is no longer playing, so stopping twice, or after it finished, is harmless.
+    /// </summary>
+    public void Stop(EffectHandle effect)
+    {
+        if (IsPlaying(effect))
+            StopSlot(effect.Slot);
+    }
+
+    /// <summary>
+    /// Stops the playing effects that have played to their end, so they are released as any stopped effect
+    /// is. <paramref name="instances"/>: each pooled instance's behaviour, by its index in the pools. Run
+    /// after the effects' updates.
+    /// </summary>
+    public void StopFinished<T>(T[] instances) where T : IPooledEffect
+    {
+        // From the end: stopping one moves the last playing effect, already looked at, into its place.
+        for (int i = effects.PlayingSlotCount - 1; i >= 0; --i)
+        {
+            var slot = effects.LiveSlots[i];
+            if (instances[slot].HasFinished)
+                StopSlot(slot);
+        }
+    }
+
+    private void StopSlot(int slot)
     {
         effects.World.Add<Stopping>(effects.SlotEntity[slot]);
         MarkStopping(slot);
@@ -78,8 +111,7 @@ public sealed class EffectLifecycleSystem(EffectStore effects, ParticleStore par
         if (stolen < 0)
             throw new InvalidOperationException($"No free instance of kind {kind}: raise its pool's capacity.");
         CutShort(stolen);
-        RemoveLive(stolen);
-        effects.World.Destroy(effects.SlotEntity[stolen]);
+        End(stolen);
         return stolen;
     }
 
@@ -129,11 +161,18 @@ public sealed class EffectLifecycleSystem(EffectStore effects, ParticleStore par
         for (int r = 0; r < released; ++r)
         {
             var slot = _releasedSlots[r];
-            RemoveLive(slot);
-            effects.World.Destroy(effects.SlotEntity[slot]);
+            End(slot);
             var kind = effects.SlotKind[slot];
             effects.FreeSlots[kind][effects.FreeSlotCount[kind]++] = slot;
         }
+    }
+
+    /// <summary>A stopping effect is over: out of the live lists, its entity destroyed and its handles no longer valid.</summary>
+    private void End(int slot)
+    {
+        RemoveLive(slot);
+        effects.World.Destroy(effects.SlotEntity[slot]);
+        ++effects.SlotGeneration[slot];
     }
 
     /// <summary>A spawned effect into the live lists, as playing.</summary>

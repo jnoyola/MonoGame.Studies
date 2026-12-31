@@ -36,6 +36,9 @@ internal readonly struct EffectPlace
     public float Phase { get; init; }
     public int Seed { get; init; }
     public float LightSeed { get; init; }
+
+    /// <summary>Fires at once and only once, instead of on the cycle, and is released when it has played out.</summary>
+    public bool Once { get; init; }
 }
 
 /// <summary>
@@ -44,9 +47,11 @@ internal readonly struct EffectPlace
 /// once at load, registering its emitters; each spawn resets and places it. The phases run in a fixed order
 /// each frame (fire, update; after the particles, late update, lights, decals, flames).
 /// </summary>
-internal abstract class EffectSlot(ShowcaseEffect kind)
+internal abstract class EffectSlot(ShowcaseEffect kind) : IPooledEffect
 {
     private float _cycleTime;
+    private bool _once;
+    private bool _fired;
 
     public ShowcaseEffect Kind { get; } = kind;
 
@@ -58,17 +63,31 @@ internal abstract class EffectSlot(ShowcaseEffect kind)
 
     public virtual bool HasLogs => false;
 
+    public bool HasFinished => _once && _fired && HasPlayedOut;
+
+    /// <summary>Whether everything fired so far is over but its particles; never, for effects that run continuously.</summary>
+    protected virtual bool HasPlayedOut => false;
+
     /// <summary>Resets it to play at <paramref name="place"/> from the start of its cycle (its emitters are already reset).</summary>
     public void Spawn(in EffectPlace place)
     {
         Ground = place.Ground;
         _cycleTime = -Testbed.FirstCycleDelay - place.Phase;
+        _once = place.Once;
+        _fired = false;
         OnSpawn(in place);
     }
 
-    /// <summary>Fires the effect if its moment in the cycle came this frame.</summary>
+    /// <summary>Fires the effect if its moment in the cycle came this frame, or if it plays once and hasn't yet.</summary>
     public void Fire(float deltaTime)
     {
+        if (_once)
+        {
+            if (!_fired)
+                Trigger();
+            _fired = true;
+            return;
+        }
         var previous = _cycleTime;
         _cycleTime += deltaTime;
         if (Reached(previous, _cycleTime, TriggerTime))
@@ -168,6 +187,7 @@ internal sealed class ProjectileSlot(IParticleHost host, ShowcaseEffect kind, Pr
     public ProjectileEffect Effect { get; } = new(definition, host);
 
     protected override float TriggerTime => Testbed.FireballLaunchTime;
+    protected override bool HasPlayedOut => Effect.HasPlayedOut;
     protected override void OnSpawn(in EffectPlace place)
     {
         Effect.Reset();
@@ -188,6 +208,7 @@ internal sealed class BurstSlot(IParticleHost host, ShowcaseEffect kind, BurstEf
     private readonly BurstEffect _effect = new(definition, host);
 
     protected override float TriggerTime => triggerTime;
+    protected override bool HasPlayedOut => _effect.HasPlayedOut;
     protected override void OnSpawn(in EffectPlace place) => _effect.Reset();
     protected override void Trigger() => _effect.Trigger(Ground, Vector3.Forward, Vector3.Zero);
     public override void Update(float deltaTime) => _effect.Update(deltaTime);
@@ -204,6 +225,7 @@ internal sealed class VolleySlot(IParticleHost host) : EffectSlot(ShowcaseEffect
     private int _seed;   // each cast hunts differently, as in play; replays stay identical
 
     protected override float TriggerTime => Testbed.MagicMissileFireTime;
+    protected override bool HasPlayedOut => _effect.HasPlayedOut;
     protected override void OnSpawn(in EffectPlace place)
     {
         _effect.Reset();
@@ -228,6 +250,7 @@ internal sealed class ChainSlot(IParticleHost host) : EffectSlot(ShowcaseEffect.
     private int _seed;   // each cast strikes differently; replays stay identical
 
     protected override float TriggerTime => Testbed.ChainLightningFireTime;
+    protected override bool HasPlayedOut => _effect.HasPlayedOut;
     protected override void OnSpawn(in EffectPlace place)
     {
         _effect.Reset();

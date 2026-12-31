@@ -93,10 +93,10 @@ internal sealed class Testbed
     private readonly IParticleHost _host;
     private readonly EffectLifecycleSystem _effectLifecycleSystem;
 
-    // The places: the showcase's, then the crowd's (nearest the centre first); each one's playing
-    // effect (its instance in the pool), or -1.
+    // The places: the showcase's, then the crowd's (nearest the centre first); each one's effect,
+    // while it plays.
     private readonly EffectPlace[] _places;
-    private readonly int[] _placeSlot;
+    private readonly EffectHandle[] _placeEffect;
     private readonly int _showcasePlaceCount;
     private int _crowdSizeIndex;
     private ShowcaseEffect _soloEffect = ShowcaseEffect.All;
@@ -129,8 +129,7 @@ internal sealed class Testbed
         var crowd = CrowdPlaces();
         for (int i = 0; i < crowd.Length; ++i)
             _places[showcase.Length + i] = CrowdPlace(crowd[i], i);
-        _placeSlot = new int[_places.Length];
-        Array.Fill(_placeSlot, -1);
+        _placeEffect = new EffectHandle[_places.Length];
 
         // Each kind's pool holds as many as the testbed plays at once: the showcase and the crowd never
         // play together, so the larger of the two.
@@ -254,19 +253,16 @@ internal sealed class Testbed
         var crowd = CrowdSize;
         for (int p = 0; p < _places.Length; ++p)
         {
-            if (_placeSlot[p] >= 0 && !Plays(p, crowd))
-            {
-                _effectLifecycleSystem.Stop(_placeSlot[p]);
-                _placeSlot[p] = -1;
-            }
+            if (!Plays(p, crowd))
+                _effectLifecycleSystem.Stop(_placeEffect[p]);
         }
         for (int p = 0; p < _places.Length; ++p)
         {
-            if (_placeSlot[p] >= 0 || !Plays(p, crowd))
+            if (_effectLifecycleSystem.IsPlaying(_placeEffect[p]) || !Plays(p, crowd))
                 continue;
-            var slot = _effectLifecycleSystem.Spawn((int)_places[p].Kind);
-            Slots[slot].Spawn(in _places[p]);
-            _placeSlot[p] = slot;
+            var effect = _effectLifecycleSystem.Spawn((int)_places[p].Kind);
+            Slots[effect.Slot].Spawn(in _places[p]);
+            _placeEffect[p] = effect;
         }
     }
 
@@ -279,8 +275,8 @@ internal sealed class Testbed
     public ProjectileEffect? ShowcaseFireball(ShowcaseEffect kind)
     {
         for (int p = 0; p < _showcasePlaceCount; ++p)
-            if (_places[p].Kind == kind && _placeSlot[p] >= 0)
-                return ((ProjectileSlot)Slots[_placeSlot[p]]).Effect;
+            if (_places[p].Kind == kind && _effectLifecycleSystem.IsPlaying(_placeEffect[p]))
+                return ((ProjectileSlot)Slots[_placeEffect[p].Slot]).Effect;
         return null;
     }
 

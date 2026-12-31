@@ -289,7 +289,14 @@ alternative.
   the effect stops. Per-frame work reads flat lists of the live effects and their emitters (and each
   order-independent batch's live emitters), kept up to date as effects spawn, stop and are released:
   each change costs only that effect's emitters, and a frame with no changes costs nothing. Effects that
-  aren't playing cost nothing, and churn costs only what changed. A pool that runs dry takes back a stopping instance of its kind early, cutting its
+  aren't playing cost nothing, and churn costs only what changed.
+- **Handles:** Spawning returns an `EffectHandle`: the instance and which use of it this is (its
+  generation, counted up at every release). Once the effect is over the handle refers to nothing, so
+  stopping it twice, or late, can't stop whatever plays in that instance by then.
+- **One-shots:** An effect that has fired everything, and whose lights and decals are over, is stopped by
+  `StopFinished`, and released like any other once its particles die. The caller can spawn it and forget
+  it. The testbed's own effects replay on a cycle in one instance, so they never finish.
+- **Limits:** A pool that runs dry takes back a stopping instance of its kind early, cutting its
   particles short. The world's chunks and recycled ids are sized at load, so spawning, stopping and
   releasing allocate nothing.
 - **Why:** A game creates and destroys effects all the time, so a fixed set of effects shown or hidden
@@ -301,7 +308,9 @@ alternative.
 - **Precedent:** Niagara's component pool (components prepared once, reset and reused, released
   automatically when the system completes) and Deactivate (spawning stops, live particles finish); Unity's
   ObjectPool and ParticleSystem.Stop with StopEmitting. Niagara effect types cap instances and cull the
-  oldest. Niagara and VFX Graph also keep particles in per-emitter buffers. Archetype ECS (Arch, Unity
+  oldest. Niagara's pool can release a component by itself when it completes (AutoRelease), and Unity's Stop
+  Action acts once a system has stopped and its particles have died. Per-slot generation counters are Weissflog's
+  "Handles are the better pointers". Niagara and VFX Graph also keep particles in per-emitter buffers. Archetype ECS (Arch, Unity
   Entities) iterates live entities by chunk and filters by tag components.
 - **Difference:** Arch is used for storage and queries only. The per-frame loops read the lists above,
   not its chunks (re-gathering them every frame cost more than keeping them up to date), and parallel work
@@ -541,6 +550,9 @@ alternative.
 - [Godot Engine 3.x documentation: Optimization using batching (item reordering)](https://docs.godotengine.org/en/3.6/tutorials/performance/batching.html)
 - Emil Persson, "Graphics Gems for Games: Findings from Avalanche Studios" (SIGGRAPH 2012, Advances in Real-Time Rendering; merge-instancing)
 - [Unreal Engine API: UNiagaraComponentPool](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/Niagara/UNiagaraComponentPool)
+- [Unreal Engine API: ENCPoolMethod](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/Niagara/ENCPoolMethod)
+- [Unity Scripting API: ParticleSystem.MainModule.stopAction](https://docs.unity3d.com/ScriptReference/ParticleSystem.MainModule-stopAction.html)
+- Andre Weissflog, ["Handles are the better pointers"](https://floooh.github.io/2018/06/17/handles-vs-pointers.html) (2018)
 - [Unreal Engine: Niagara Effect Types (scalability, instance culling)](https://dev.epicgames.com/documentation/en-us/unreal-engine/scalability-and-best-practices-for-niagara)
 - [Unity Scripting API: ObjectPool](https://docs.unity3d.com/ScriptReference/Pool.ObjectPool_1.html)
 - [Unity Scripting API: ParticleSystemStopBehavior.StopEmitting](https://docs.unity3d.com/ScriptReference/ParticleSystemStopBehavior.StopEmitting.html)
