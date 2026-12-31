@@ -100,9 +100,9 @@ public sealed class WorldEffects : IDisposable
         _scene.Foliage.Bend(at, 7f);
     }
 
-    public void DrawStones() => _scene.DrawStones(_stones);
+    public void DrawStones() => _scene.DrawStones(_stones, _stoneTime / StoneStep);
 
-    public void DrawStoneShadows(int cascade) => _scene.DrawStoneShadows(_stones, cascade);
+    public void DrawStoneShadows(int cascade) => _scene.DrawStoneShadows(_stones, _stoneTime / StoneStep, cascade);
 
     /// <param name="solids">See <see cref="Puffs.Draw"/>.</param>
     public void DrawAir(Texture2D? solids) => _puffs.Draw(_scene.StampEffect, _scene.Frame, solids);

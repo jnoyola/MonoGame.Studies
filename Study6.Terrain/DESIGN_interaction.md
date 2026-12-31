@@ -10,6 +10,10 @@ Everything that touches the ground: walking, swimming, stones, blasts and a scul
 
 **One world of sources.** The collision world asks its sources (the ground, then trees and rocks) for the few triangles near each query, where Study 3's holds a fixed list. Its queries are the same, so the character controller and camera work on either.
 
+**Trees and rocks are solid wherever something asks,** like the ground, however far away the camera is and while a new style is loading. Drawing and collision both read one placement (`PlantCells`).
+- Where a cell is already planted, collision reads it. Elsewhere `PlantCollider` plants only the 32 m block it needs, on the spot, and keeps the last 256. The rules give the same plants either way. A block takes a fraction of a millisecond, where a whole cell takes several.
+- Precedent: in Unity, trees collide through the [Terrain Collider](https://docs.unity.com/en-us/engine/current/manual/physics-section/physics-overview/collision-section/collider-shapes/terrain-colliders/class-terrain-collider), which is built from the terrain's data and not from what is drawn.
+
 **A floor under the floor.** Something that falls through a hole and far below the ground is put back on the nearest solid ground, or removed if it is a stone.
 
 ## Underfoot
@@ -32,6 +36,7 @@ Everything that touches the ground: walking, swimming, stones, blasts and a scul
 
 **One layer holds every edit.** `EditLayer` is the top of the stack: height offsets, painted surfaces, holes and cleared plants, in tiles of 64 m that exist only where something was touched.
 - An untouched world costs nothing, and a save holds only the edits, compressed. A few brush strokes took 1.3 KB.
+- A save is written to a second file, which then replaces the old one, so a crash while saving leaves the old save readable. Microsoft [describes this](https://learn.microsoft.com/en-us/windows/win32/fileio/deprecation-of-txf) as the common approach for documents.
 - Restoring means fading an edit out, so the original land is always underneath.
 - Precedent: sculpting in Unity's and Unreal's terrain tools, there while editing rather than while playing.
 
@@ -41,4 +46,4 @@ Everything that touches the ground: walking, swimming, stones, blasts and a scul
 
 **Holes** are cells of the edit layer with no ground. Only nodes that contain one use the shader that discards pixels. The brush can aim at the missing ground, so that a hole can be filled in again.
 
-**Stones** are spheres swept through the same collision. They bounce, roll with each surface's grip, sink slowly in water, and wake when the ground under them is dug away. They don't push each other; that would need a physics engine.
+**Stones** are spheres swept through the same collision. They bounce, roll with each surface's grip, sink slowly in water, and wake when the ground under them is dug away. They step 60 times a second and are drawn between steps, as the character is. They don't push each other; that would need a physics engine.

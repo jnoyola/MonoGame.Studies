@@ -41,7 +41,7 @@ Close trees keep their full colour. This was tuned by eye, not taken from a publ
 
 **Leaves dissolve in front of the character.** Near a tree a follow camera ends up inside the crown. Leaves around the camera, and those between it and the character, dissolve by dither. Only blocks within 11 m of the camera use that shader, because discarding pixels costs the GPU its early depth test. Shadows stay whole.
 
-**Trunks and rocks are solid, crowns and bushes aren't.** The collision world asks for the few near each query.
+**Trunks and rocks are solid, crowns and bushes aren't.** The collision world asks for the few near each query, whether or not they are drawn (see [Interaction](DESIGN_interaction.md)).
 
 ## Limits
 

@@ -1,6 +1,5 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using Study6.Game.Physics;
 using Study6.Game.Rendering;
 using Study6.Game.Terrain;
 using Study6.Game.Threading;
@@ -8,16 +7,14 @@ using Study6.Game.Threading;
 namespace Study6.Game.Foliage;
 
 /// <summary>
-/// The trees, rocks and grass around the camera: cells planted in the background, drawn instanced with a
-/// level of detail per block, and solid to everything that moves. Trees reach kilometres out; grass grows
-/// in small cells close by and thins with distance, its blades widening to keep the same cover (the
+/// Draws the trees, rocks and grass around the camera: cells planted in the background, instanced with a
+/// level of detail per block. Trees reach kilometres out; grass grows in small cells close by and thins with
+/// distance, its blades widening to keep the same cover (the
 /// scheme of Ghost of Tsushima's grass; Wohllaib, GDC 2021, there on the GPU).
 /// </summary>
-public sealed class FoliageField : IColliderSource, IDisposable
+public sealed class FoliageField : IDisposable
 {
-    private const float PlantCellSize = 128f;
     private const float GrassCellSize = 16f;
-    private const int MaxInFlight = 16;
     /// <summary>Metres around the camera where plants may dissolve: as far as it stands from its target, and a crown's width.</summary>
     private const float NearReach = 11f;
     private const int BenderCount = 8;
@@ -27,18 +24,17 @@ public sealed class FoliageField : IColliderSource, IDisposable
     private readonly PlantMeshes _meshes;
     private readonly VisualStyle _style;
     private readonly WorldRecipe _recipe;
-    private readonly PlantingPlan _plan;
     private readonly SceneEffect _effect;
     private readonly EffectTechnique _whole, _fading, _near, _grass, _shadow;
     private readonly EffectParameter? _cellOrigin, _inset, _wind, _fade, _viewport, _grassShape, _benders, _watchedPoint;
 
-    private readonly Layer _plants;
-    private readonly Layer _turf;
+    private readonly PlantCells _plants, _turf;
+    private readonly List<PlantCell> _nearPlants = [], _nearTurf = [];
+    private readonly Stack<VertexBuffer> _spare = new();
     private readonly VertexBufferBinding[] _streams = new VertexBufferBinding[2];
     private readonly Vector4[] _bend = new Vector4[BenderCount];
     private readonly Vector4[] _bendRelative = new Vector4[BenderCount];
     private int _nextBender;
-    private Vector3 _eye;
 
     /// <summary>How far plants and grass are drawn, metres.</summary>
     public float PlantRange = 2200f, GrassRange = 95f;
@@ -57,7 +53,8 @@ public sealed class FoliageField : IColliderSource, IDisposable
     public int DrawnGrass { get; private set; }
     public bool Settled => _plants.Settled && _turf.Settled;
 
-    public FoliageField(GraphicsDevice device, TerrainWorld world, VisualStyle style, JobQueue jobs, PlantMeshes meshes, SceneEffect effect)
+    /// <param name="plants">The trees and rocks, which outlast this: others go by them too.</param>
+    public FoliageField(GraphicsDevice device, TerrainWorld world, PlantCells plants, VisualStyle style, JobQueue jobs, PlantMeshes meshes, SceneEffect effect)
     {
         _device = device;
         _jobs = jobs;
@@ -65,9 +62,14 @@ public sealed class FoliageField : IColliderSource, IDisposable
         _style = style;
         _recipe = world.Recipe;
         _effect = effect;
-        _plan = new PlantingPlan(world, style);
-        _plants = new Layer(this, PlantCellSize, false);
-        _turf = new Layer(this, GrassCellSize, true);
+        _plants = plants;
+        _plants.Planted = (cell, build) => Upload(cell, build, grass: false);
+        _plants.Forgotten = cell => Release(cell, grass: false);
+        _turf = new PlantCells(world, style, jobs, GrassCellSize, grass: true)
+        {
+            Planted = (cell, build) => Upload(cell, build, grass: true),
+            Forgotten = cell => Release(cell, grass: true),
+        };
         _whole = effect.Technique("Plant");
         _fading = effect.Technique("PlantFading");
         _near = effect.Technique("PlantNear");
@@ -83,162 +85,41 @@ public sealed class FoliageField : IColliderSource, IDisposable
         _watchedPoint = effect["Watched"];
     }
 
-    /// <summary>A set of cells of one size, kept around the camera.</summary>
-    private sealed class Layer(FoliageField field, float size, bool grass)
+    /// <summary>Takes a newly planted cell to the GPU.</summary>
+    private void Upload(PlantCell cell, PlantCellBuild build, bool grass)
     {
-        public readonly Dictionary<(int, int), PlantCell> Cells = [];
-        public readonly List<PlantCell> Near = [];
-        private readonly List<PlantCell> _wanted = [];
-        private readonly List<PlantCellBuild> _building = [];
-        private readonly Stack<PlantCellBuild> _free = new();
-        private readonly Stack<VertexBuffer> _buffers = new();
-        private readonly List<(int, int)> _gone = [];
-        private Comparison<PlantCell>? _byDistance;
-        public bool Settled;
-
-        private float Distance(PlantCell cell)
+        if (build.Count == 0)
+            return;
+        if (cell.Buffer is null || cell.Buffer.VertexCount < build.Count)
         {
-            var dx = (cell.X + 0.5f) * size - field._eye.X;
-            var dz = (cell.Z + 0.5f) * size - field._eye.Z;
-            return MathF.Sqrt(dx * dx + dz * dz);
-        }
-
-        public void Update(float range)
-        {
-            Finish();
-            Near.Clear();
-            _wanted.Clear();
-            var eye = field._eye;
-            var reach = (int)MathF.Ceiling(range / size);
-            int ex = (int)MathF.Floor(eye.X / size), ez = (int)MathF.Floor(eye.Z / size);
-            var half = field._recipe.WorldSize * 0.5f;
-            for (int z = ez - reach; z <= ez + reach; ++z)
-            {
-                for (int x = ex - reach; x <= ex + reach; ++x)
-                {
-                    if ((x + 1) * size < -half || (z + 1) * size < -half || x * size > half || z * size > half)
-                        continue;
-                    var dx = MathF.Max(0f, MathF.Max(x * size - eye.X, eye.X - (x + 1) * size));
-                    var dz = MathF.Max(0f, MathF.Max(z * size - eye.Z, eye.Z - (z + 1) * size));
-                    if (dx * dx + dz * dz > range * range)
-                        continue;
-                    if (!Cells.TryGetValue((x, z), out var cell))
-                        Cells[(x, z)] = cell = new PlantCell(x, z, size);
-                    if (cell.Built && cell.Count > 0)
-                        Near.Add(cell);
-                    if (!cell.Building && cell.BuiltVersion != cell.Version)
-                        _wanted.Add(cell);
-                }
-            }
-            // Near ones first: they hide what is behind them.
-            Near.Sort(_byDistance ??= (a, b) => Distance(a).CompareTo(Distance(b)));
-            Settled = _wanted.Count == 0 && _building.Count == 0;
-            if (_wanted.Count > 0)
-                _wanted.Sort(_byDistance);
-            for (int i = 0; i < _wanted.Count && _building.Count < MaxInFlight; ++i)
-            {
-                var build = _free.Count > 0 ? _free.Pop() : new PlantCellBuild(field._plan, grass);
-                build.Begin(_wanted[i]);
-                _wanted[i].Building = true;
-                _building.Add(build);
-                field._jobs.Add(build);
-            }
-
-            // Forget cells left well behind.
-            if (Cells.Count > Near.Count * 2 + 200)
-            {
-                foreach (var (key, cell) in Cells)
-                {
-                    if (!cell.Building && Distance(cell) > range * 1.25f + size)
-                    {
-                        Release(cell);
-                        _gone.Add(key);
-                    }
-                }
-                foreach (var key in _gone)
-                    Cells.Remove(key);
-                _gone.Clear();
-            }
-        }
-
-        private void Release(PlantCell cell)
-        {
-            if (cell.Buffer is not null && grass)
-                _buffers.Push(cell.Buffer);
+            Release(cell, grass);
+            // Grass cells hold about the same each, so their buffers are passed on.
+            if (grass && _spare.TryPeek(out var spare) && spare.VertexCount >= build.Count)
+                cell.Buffer = _spare.Pop();
             else
-                cell.Buffer?.Dispose();
-            cell.Buffer = null;
+                cell.Buffer = new DynamicVertexBuffer(_device, PlantInstance.Declaration,
+                    grass ? (build.Count + 255) / 256 * 256 : build.Count, BufferUsage.WriteOnly);
         }
+        ((DynamicVertexBuffer)cell.Buffer).SetData(build.Instances, 0, build.Count, SetDataOptions.Discard);
+    }
 
-        private void Finish()
-        {
-            for (int i = 0; i < _building.Count;)
-            {
-                var build = _building[i];
-                if (!build.Done)
-                {
-                    ++i;
-                    continue;
-                }
-                var cell = build.Cell!;
-                cell.Building = false;
-                cell.BuiltVersion = build.Version;
-                cell.Count = build.Count;
-                cell.MinHeight = build.MinHeight;
-                cell.MaxHeight = build.MaxHeight;
-                if (build.Count > 0)
-                {
-                    if (cell.Buffer is null || cell.Buffer.VertexCount < build.Count)
-                    {
-                        Release(cell);
-                        // Grass cells hold about the same each, so their buffers are passed on.
-                        if (grass && _buffers.TryPeek(out var spare) && spare.VertexCount >= build.Count)
-                            cell.Buffer = _buffers.Pop();
-                        else
-                            cell.Buffer = new DynamicVertexBuffer(field._device, PlantInstance.Declaration,
-                                grass ? (build.Count + 255) / 256 * 256 : build.Count, BufferUsage.WriteOnly);
-                    }
-                    ((DynamicVertexBuffer)cell.Buffer).SetData(build.Instances, 0, build.Count, SetDataOptions.Discard);
-                }
-                if (!grass)
-                {
-                    // Kept for collision; the cell takes the build's array and gives it its own.
-                    (cell.Instances, build.Instances) = (build.Instances, cell.Instances);
-                    build.Starts.CopyTo(cell.Starts, 0);
-                }
-                build.Cell = null;
-                _free.Push(build);
-                _building.RemoveAt(i);
-            }
-        }
-
-        public void Invalidate(Rectangle area)
-        {
-            foreach (var cell in Cells.Values)
-            {
-                if (cell.X * size <= area.Right && (cell.X + 1) * size >= area.Left && cell.Z * size <= area.Bottom && (cell.Z + 1) * size >= area.Top)
-                    ++cell.Version;
-            }
-        }
-
-        public void Dispose()
-        {
-            foreach (var cell in Cells.Values)
-                cell.Buffer?.Dispose();
-            foreach (var buffer in _buffers)
-                buffer.Dispose();
-        }
+    private void Release(PlantCell cell, bool grass)
+    {
+        if (cell.Buffer is not null && grass)
+            _spare.Push(cell.Buffer);
+        else
+            cell.Buffer?.Dispose();
+        cell.Buffer = null;
     }
 
     public void Update(Vector3 eye, float dt, bool wait = false)
     {
-        _eye = eye;
         for (int i = 0; i < BenderCount; ++i)
             _bend[i].W = MathF.Max(0f, _bend[i].W - dt * 0.9f);   // springs back
         do
         {
-            _plants.Update(PlantRange);
-            _turf.Update(GrassRange);
+            _plants.Update(eye, PlantRange, _nearPlants);
+            _turf.Update(eye, GrassRange, _nearTurf);
             if (wait)
                 _jobs.Wait();
         }
@@ -260,11 +141,8 @@ public sealed class FoliageField : IColliderSource, IDisposable
         _nextBender = (_nextBender + 1) % BenderCount;
     }
 
-    public void Invalidate(Rectangle area)
-    {
-        _plants.Invalidate(area);
-        _turf.Invalidate(area);
-    }
+    /// <summary>The ground changed: its grass grows again.</summary>
+    public void Invalidate(Rectangle area) => _turf.Invalidate(area);
 
     public void Draw(SceneFrame frame)
     {
@@ -277,7 +155,7 @@ public sealed class FoliageField : IColliderSource, IDisposable
             DrawTurf(frame);
         if (!ShowPlants)
             return;
-        foreach (var cell in _plants.Near)
+        foreach (var cell in _nearPlants)
         {
             if (!frame.Sees(cell.Origin + new Vector3(-6f, cell.MinHeight - 2f, -6f), cell.Origin + new Vector3(cell.Size + 6f, cell.MaxHeight + 18f, cell.Size + 6f)))
                 continue;
@@ -373,7 +251,7 @@ public sealed class FoliageField : IColliderSource, IDisposable
 
     private void DrawTurf(SceneFrame frame)
     {
-        if (_turf.Near.Count == 0)
+        if (_nearTurf.Count == 0)
             return;
         for (int i = 0; i < BenderCount; ++i)
             _bendRelative[i] = new Vector4(_bend[i].X - frame.Eye.X, _bend[i].Y - frame.Eye.Y, _bend[i].Z - frame.Eye.Z, _bend[i].W);
@@ -381,7 +259,7 @@ public sealed class FoliageField : IColliderSource, IDisposable
         _effect.Effect.CurrentTechnique = _grass;
         _device.RasterizerState = RasterizerState.CullNone;
         var height = _recipe.Grass.Height * _style.GrassHeight;
-        foreach (var cell in _turf.Near)
+        foreach (var cell in _nearTurf)
         {
             var min = cell.Origin + new Vector3(-1f, cell.MinHeight - 0.5f, -1f);
             var max = cell.Origin + new Vector3(cell.Size + 1f, cell.MaxHeight + 1.5f, cell.Size + 1f);
@@ -409,7 +287,7 @@ public sealed class FoliageField : IColliderSource, IDisposable
         _wind?.SetValue(new Vector4(WindDirection, WindStrength, WindSpeed));
         _effect.Effect.CurrentTechnique = _shadow;
         var level = Math.Min(cascade, 2);
-        foreach (var cell in _plants.Near)
+        foreach (var cell in _nearPlants)
         {
             var origin = cell.Origin - frame.Eye;
             if (!shadows.Casts(cascade, origin + new Vector3(-6f, cell.MinHeight, -6f), origin + new Vector3(cell.Size + 6f, cell.MaxHeight + 16f, cell.Size + 6f)))
@@ -446,72 +324,14 @@ public sealed class FoliageField : IColliderSource, IDisposable
         }
     }
 
-    public void Gather(Vector3 min, Vector3 max, TriangleBuffer into)
-    {
-        const float reach = 6f;
-        const float side = PlantCellSize / PlantCell.Blocks;
-        int x0 = (int)MathF.Floor((min.X - reach) / side), x1 = (int)MathF.Floor((max.X + reach) / side);
-        int z0 = (int)MathF.Floor((min.Z - reach) / side), z1 = (int)MathF.Floor((max.Z + reach) / side);
-        for (int bz = z0; bz <= z1; ++bz)
-        {
-            for (int bx = x0; bx <= x1; ++bx)
-            {
-                int cx = (int)MathF.Floor(bx / (float)PlantCell.Blocks), cz = (int)MathF.Floor(bz / (float)PlantCell.Blocks);
-                if (!_plants.Cells.TryGetValue((cx, cz), out var cell) || cell.Count == 0)
-                    continue;
-                var block = (bz - cz * PlantCell.Blocks) * PlantCell.Blocks + bx - cx * PlantCell.Blocks;
-                for (int s = 0; s < (int)Species.Count; ++s)
-                {
-                    var traits = SpeciesTraits.All[s];
-                    if (!traits.Solid)
-                        continue;
-                    for (int i = cell.Starts[s * PlantCell.BlockCount + block]; i < cell.Starts[s * PlantCell.BlockCount + block + 1]; ++i)
-                        AddSolid(cell, i, s, traits, min, max, into);
-                }
-            }
-        }
-    }
-
-    private static void AddSolid(PlantCell cell, int i, int species, SpeciesTraits traits, Vector3 min, Vector3 max, TriangleBuffer into)
-    {
-        ref var instance = ref cell.Instances[i];
-        var at = cell.Origin + instance.Position;
-        var radius = (traits.Trunk ? 0.5f : traits.Radius * 1.6f) * instance.Scale;
-        if (at.X + radius < min.X || at.X - radius > max.X || at.Z + radius < min.Z || at.Z - radius > max.Z
-            || at.Y - radius > max.Y || at.Y + traits.Height * 1.4f * instance.Scale < min.Y)
-            return;
-        var solid = PlantMeshes.Solids[species];
-        for (int k = 0; k < solid.Length; k += 3)
-            into.Add(cell.Origin + instance.Place(solid[k]), cell.Origin + instance.Place(solid[k + 1]), cell.Origin + instance.Place(solid[k + 2]));
-    }
-
-    private readonly TriangleBuffer _ray = new();
-
-    /// <summary>Plants are met within the first 60 metres of a ray.</summary>
-    public bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, out RayHit hit)
-    {
-        hit = default;
-        maxDistance = MathF.Min(maxDistance, 60f);
-        var end = origin + direction * maxDistance;
-        _ray.Clear();
-        Gather(Vector3.Min(origin, end), Vector3.Max(origin, end), _ray);
-        var best = 2f;
-        for (int i = 0; i < _ray.Count; ++i)
-        {
-            if (!CollisionMath.SegmentTriangle(origin, end, _ray.A[i], _ray.B[i], _ray.C[i], out var t) || t >= best)
-                continue;
-            best = t;
-            hit.Distance = t * maxDistance;
-            hit.Point = origin + direction * hit.Distance;
-            hit.Normal = Vector3.Dot(_ray.Normal[i], direction) > 0f ? -_ray.Normal[i] : _ray.Normal[i];
-        }
-        return best <= 1f;
-    }
-
     public void Dispose()
     {
         _jobs.Wait();
-        _plants.Dispose();
-        _turf.Dispose();
+        _plants.Planted = null;
+        _plants.Forgotten = null;
+        _plants.ReleaseBuffers();
+        _turf.ReleaseBuffers();
+        foreach (var buffer in _spare)
+            buffer.Dispose();
     }
 }
