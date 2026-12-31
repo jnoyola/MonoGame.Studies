@@ -7,12 +7,12 @@ public sealed class Chest
 
     private readonly List<Item> _items =
     [
-        new("Gold", "coins", ItemKind.Money, Rarity.Legendary, "Three months' wages for a garrison that no longer needs them.") { Count = 850 },
-        new("Tollkeeper's Gauntlets", "gauntlet", ItemKind.Armour, Rarity.Epic, "The palms are worn smooth by other people's coins.") { Slot = GearSlot.Hands, Stats = [("Armour", 214), ("Critical", 4), ("Haste", 8)] },
-        new("Night Watch Boots", "boots", ItemKind.Armour, Rarity.Rare, "Soft soles. The night watch heard everyone, and nobody heard them.") { Slot = GearSlot.Feet, Stats = [("Armour", 128), ("Haste", 14)] },
-        new("Red Tonic", "health-potion", ItemKind.Consumable, Rarity.Common, "Restores 1,200 health. Tastes of iron and cherries.") { Count = 4 },
-        new("Cinder Opal", "gems", ItemKind.Curio, Rarity.Rare, "A jeweller could set this. A dragon would want it back."),
-        new("Paymaster's Ledger", "book-cover", ItemKind.Curio, Rarity.Fine, "The sums are perfect. The last page is missing."),
+        new(ItemLibrary.Gold, 850),
+        new(ItemLibrary.TollkeepersGauntlets),
+        new(ItemLibrary.NightWatchBoots),
+        new(ItemLibrary.RedTonic, 4),
+        new(ItemLibrary.CinderOpal),
+        new(ItemLibrary.PaymastersLedger),
     ];
 
     public string Name => "Paymaster's chest";
@@ -46,7 +46,7 @@ public sealed class Chest
         else if (!bag.Add(item))
             return false;
         _items.Remove(item);
-        OnTaken?.Invoke(item with { Count = count });
+        OnTaken?.Invoke(new Item(item.Definition, count));
         return true;
     }
 }
