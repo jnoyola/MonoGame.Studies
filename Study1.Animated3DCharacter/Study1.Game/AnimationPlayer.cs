@@ -915,7 +915,8 @@ public class AnimationPlayer
         {
             return 0f;
         }
-        return span > 1e-6f ? Math.Clamp(elapsed / span, 0f, 1f) : 0f;
+        // No time passes between two keys at the same moment, or as a loop wraps if its last key is at the end and its first at 0.
+        return span > 0f ? Math.Clamp(elapsed / span, 0f, 1f) : 0f;
     }
 
     private static void Interpolate(in Transform curr, in Transform next, float progress, out Transform result)
