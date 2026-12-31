@@ -6,11 +6,15 @@ namespace Study4.Game.UI;
 
 /// <summary>
 /// Draws the scene into a texture, and blurs a small copy of it for glass panels to show. The blur runs
-/// only when something on screen is glass.
+/// only when something on screen is glass. Edges in the scene are smoothed by 4x MSAA. Where it can't be
+/// multisampled, its copy to the screen smooths them with FXAA instead.
 /// </summary>
 public sealed class BackdropBlur : IDisposable
 {
     private const int Levels = 4;
+
+    // On macOS (OpenGL), resolving a multisampled target every frame now and then stalled for a quarter of a second.
+    private static readonly int Samples = OperatingSystem.IsMacOS() ? 0 : 4;
 
     private readonly GraphicsDevice _device;
     private readonly Effect _effect;
@@ -40,10 +44,8 @@ public sealed class BackdropBlur : IDisposable
             for (int i = 0; i <= Levels; ++i)
             {
                 _chain[i]?.Dispose();
-                // Not multisampled: on macOS, resolving a multisampled target every frame now and then stalled
-                // for a quarter of a second. The copy to the screen smooths the edges instead.
                 _chain[i] = new RenderTarget2D(_device, Math.Max(1, width >> i), Math.Max(1, height >> i), false,
-                    SurfaceFormat.Color, i == 0 ? DepthFormat.Depth24 : DepthFormat.None, 0, RenderTargetUsage.DiscardContents);
+                    SurfaceFormat.Color, i == 0 ? DepthFormat.Depth24 : DepthFormat.None, i == 0 ? Samples : 0, RenderTargetUsage.DiscardContents);
             }
         }
         _device.SetRenderTarget(_chain[0]);
@@ -63,7 +65,7 @@ public sealed class BackdropBlur : IDisposable
             for (int i = Levels - 1; i >= 1; --i)
                 Pass("Up", _chain[i + 1]!, _chain[i]);
         }
-        Pass("Copy", _chain[0]!, null);
+        Pass(_chain[0]!.MultiSampleCount > 1 ? "Copy" : "Smooth", _chain[0]!, null);
         return blur ? _chain[1] : null;
     }
 

@@ -104,7 +104,7 @@ This study includes the following:
 3. A content pipeline that turns TrueType fonts and SVG icons into one atlas of signed distance fields, with kerning
 4. Text that stays sharp at any size, with outlines, shadows, letter spacing and digits of equal width
 5. Materials: grain, torn and brushed edges, scorching, bevels, cut and scooped corners, and mirrored corner ornaments
-6. Frosted glass from a dual-filter blur of the scene, and FXAA on the scene under the UI
+6. Frosted glass from a dual-filter blur of the scene, and antialiasing on the scene under the UI
 
 ## Stage 4.2: Layout and Widgets
 
